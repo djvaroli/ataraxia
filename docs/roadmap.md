@@ -8,8 +8,8 @@ Product rules live in [product](product.md); acceptance lives in
 On 24 November 2026 the owner moved lessons ahead of habits. Habit items A02–A09 are
 superseded by the L-series below; the habit design remains in Git history for later.
 
-Status, 27 December 2026: L01–L05 are merged (stacks #16 and #19) and the owner reads
-daily lessons from the app running locally in Docker. In progress: notes (N-series).
+Status, 27 December 2026: L01–L05 (stacks #16 and #19) and N01–N04 (stack #30) are
+merged, and the owner reads daily lessons from the app running locally in Docker.
 Next: a daily backup (B01), because notes cannot be written again the way lessons can;
 then editing lessons (E01) and L06 (VM, Tailscale, Firebase).
 
@@ -23,10 +23,10 @@ then editing lessons (E01) and L06 (VM, Tailscale, Firebase).
 | L04 | Lessons written through the Claude CLI (prompts, error mapping, pinned CLI in the worker image, login) and Wikipedia images | L03 | Done: [#18](https://github.com/djvaroli/ataraxia/pull/18); real lessons verified |
 | L05 | Reading-room frontend: Today, reader, follow-ups, Library, Progress, Settings, sign-in | L03 (contract) | Done: [#20](https://github.com/djvaroli/ataraxia/pull/20); browser flow verified on the real stack |
 | L06 | Private phone access on a VM over Tailscale, Claude login, daily off-host backup with a tested restore | L04, L05 | Planned; needs the owner's VM and Firebase project |
-| N01 | Highlights and notes are stored, searchable, and exported | L03 | In progress; design in [notes](notes.md) |
-| N02 | Claude answers questions about a lesson in their own queue | N01, L04 | In progress |
-| N03 | Highlight, note, and ask in the reader, with replies | N02, L05 | In progress |
-| N04 | Notes page, unread mark, and an earlier note on Today | N03 | In progress |
+| N01 | Highlights and notes are stored, searchable, and exported | L03 | Done: [#25](https://github.com/djvaroli/ataraxia/pull/25); design in [notes](notes.md), [#24](https://github.com/djvaroli/ataraxia/pull/24) |
+| N02 | Claude answers questions about a lesson in their own queue | N01, L04 | Done: [#26](https://github.com/djvaroli/ataraxia/pull/26); real answers verified |
+| N03 | Highlight, note, and ask in the reader, with replies | N02, L05 | Done: [#27](https://github.com/djvaroli/ataraxia/pull/27), [#28](https://github.com/djvaroli/ataraxia/pull/28) |
+| N04 | Notes page, unread mark, and an earlier note on Today | N03 | Done: [#29](https://github.com/djvaroli/ataraxia/pull/29) |
 | B01 | A daily copy of the database is kept outside the Docker volume, with a tested restore; the local part of L06's backup | — | Planned next |
 | E01 | Edit a lesson, by hand or by asking Claude; notes keep their place | N03 | Planned |
 
