@@ -82,6 +82,8 @@ def run_docker(
             stdout=stdout or subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=timeout,
+            # Ctrl-C is for the tool alone, which then decides what Docker still has to do.
+            start_new_session=True,
         )
     except FileNotFoundError:
         raise FileNotFoundError("Docker is not installed, or `docker` is not on the PATH") from None

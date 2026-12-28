@@ -355,6 +355,13 @@ backup.run(tool)
     assert done.returncode == 128 + signal.Signals[stop]
 
 
+def test_docker_is_out_of_the_terminals_reach(docker_command: Path) -> None:
+    """A terminal sends Ctrl-C to every process of its session. A second one must not cut
+    short the commands that start the app again."""
+    write_command(docker_command, f"exec {sys.executable} -c 'import os; print(os.getsid(0))'")
+    assert int(backup.run_docker("start")) != os.getsid(0)
+
+
 def test_docker_output_and_input(docker_command: Path, tmp_path: Path) -> None:
     write_command(docker_command, 'echo "$@"', "/bin/cat")
     given = tmp_path / "given"
