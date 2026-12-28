@@ -42,6 +42,7 @@ export function Mark({ notes, ends, lost = false, children }: MarkProps) {
       data-draft={when(notes.every((note) => context?.drafts.has(note)))}
       data-unread={when(ends.some((note) => context?.unread.has(note)))}
       role="button"
+      aria-label={lost ? 'Note on words that are gone' : undefined}
       // One stop for the keyboard, however many pieces the passage is in.
       tabIndex={ends.length > 0 ? 0 : undefined}
       onClick={() => {

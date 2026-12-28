@@ -59,6 +59,17 @@ export function formatTime(iso: string, timeZone?: string): string {
   }).format(new Date(iso));
 }
 
+/** "24 Nov, 14:30" in the owner's time zone. */
+export function formatMoment(iso: string, timeZone?: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone,
+  }).format(new Date(iso));
+}
+
 /** "2 December" in the owner's time zone. */
 export function formatDay(iso: string, timeZone?: string): string {
   return new Intl.DateTimeFormat('en-GB', {
@@ -75,6 +86,17 @@ export function formatHour(hour: number): string {
 
 export function formatMinutes(minutes: number): string {
   return `${minutes} min`;
+}
+
+/** The beginning of `text` on one line, cut between words to at most `max` characters. */
+export function excerpt(text: string, max: number): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  if (line.length <= max) return line;
+  const cut = line.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  // Between words, unless one word is most of it; never half a character.
+  const end = space > max / 2 ? cut.slice(0, space) : cut;
+  return `${end.replace(/[\uD800-\uDBFF]$/, '')}…`;
 }
 
 /** "1 lesson", "3 lessons" */

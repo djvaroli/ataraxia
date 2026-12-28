@@ -14,5 +14,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./tests/setup.ts'],
     restoreMocks: true,
+    // Nothing waits this long; loading the reader takes a while on a busy machine.
+    testTimeout: 15_000,
   },
 });

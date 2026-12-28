@@ -31,8 +31,9 @@ to Claude, and then its answer is stored with it and always shown directly below
   recognized in a list months later.
 - The client chooses the IDs of notes and messages and sends them with `PUT`. A repeated
   request changes nothing, and a plain message sent again with other words is an edit,
-  so trying again on a bad connection neither adds a copy nor loses a change. A
-  question's words cannot change once it is stored (409).
+  so trying again on a bad connection adds no copy. The reader keeps the ID only while
+  the text still begins with what was sent: that may have arrived, and other words would
+  replace it. A question's words cannot change once it is stored (409).
 
 ## Keeping a note with its passage
 
@@ -114,7 +115,8 @@ no HTML, images, or links.
 
 - Selecting text in the reading text shows **Highlight · Note · Ask · Explain**: above
   the selection with a mouse, along the bottom edge on a touch screen, clear of the
-  phone's own copy menu. The passage stays marked while the note is being written.
+  phone's own copy menu. The first letter of each also works as a key while text is
+  selected. The passage stays marked while the note is being written.
 - Tapping a marked passage opens its note. Where notes overlap, the shortest passage
   opens. Selecting exactly an existing passage reuses its note.
 - The note opens beside the text on a wide screen and as a sheet over the lower part of
@@ -128,7 +130,13 @@ no HTML, images, or links.
   the next try, or no answer from the worker.
 - `/lessons/{id}?note={note_id}` opens the lesson at a note's passage.
 - Text typed but not yet stored is kept in the browser for each note, also after
-  leaving the page, until the server confirms it or the owner discards it.
+  leaving the page, until the server confirms it or the owner discards it or signs out;
+  the settings say so beside the button. So is a highlight that could not be stored; the
+  reader says so and offers to try again. Text typed after deleting a note, while that
+  is still on its way, is kept as a new one.
+- Text begun as a plain note stays one when an answer arrives before it is saved, also
+  after closing the note or the page, or clearing the box to write something else. A box
+  cleared of a question goes on asking, unless that question turns out to be stored.
 
 ## Finding notes again
 

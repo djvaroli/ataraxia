@@ -11,6 +11,14 @@
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
   transition: background-color var(--fast) var(--ease);
+  /* Scrolled into view, it clears the top bar and the sheet with its note. */
+  scroll-margin: 5rem 0 calc(var(--notes-sheet) + 1.5rem);
+}
+
+@media (min-width: 64rem) {
+  .mark {
+    scroll-margin: 5rem 0 2rem;
+  }
 }
 
 .mark:hover {

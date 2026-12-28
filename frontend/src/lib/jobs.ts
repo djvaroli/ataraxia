@@ -1,8 +1,21 @@
 /** How lesson preparation jobs are described to the reader. */
-import type { Allowance, Job, JobErrorCode, SubjectId, Today } from './api';
+import type {
+  Allowance,
+  Job,
+  JobErrorCode,
+  NoteQuestion,
+  SubjectId,
+  Today,
+} from './api';
 import { plural } from './format';
 
-export function isActive(job: Pick<Job, 'status'>): boolean {
+/** A job, or a question to Claude: both wait in a queue and may be put off. */
+interface Queued {
+  status: Job['status'] | NoteQuestion['status'];
+  next_attempt_at: string | null;
+}
+
+export function isActive(job: Pick<Queued, 'status'>): boolean {
   return job.status === 'queued' || job.status === 'running';
 }
 
@@ -78,8 +91,8 @@ export function needsClaudeLogin(today: Today): boolean {
   );
 }
 
-/** A queued job that is waiting until a later time, e.g. after a usage limit. */
-export function deferredUntil(job: Job, now: Date): string | null {
+/** When a queued job is tried again, if that is later, e.g. after a usage limit. */
+export function deferredUntil(job: Queued, now: Date): string | null {
   if (job.status !== 'queued' || !job.next_attempt_at) return null;
   return new Date(job.next_attempt_at).getTime() > now.getTime()
     ? job.next_attempt_at

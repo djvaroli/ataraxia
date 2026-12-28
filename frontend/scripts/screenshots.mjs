@@ -32,12 +32,23 @@ const shots = [
     click: ['button[aria-label="More"]'],
   },
   { name: 'reader-poster', path: '/lessons/l-ozu', full: true },
+  { name: 'note', path: '/lessons/l-vermeer?note=n-wall' },
+  {
+    name: 'note-list',
+    path: '/lessons/l-vermeer',
+    click: 'button[aria-label^="Notes"]',
+  },
   { name: 'library', path: '/library', full: true },
   { name: 'progress', path: '/progress', full: true },
   { name: 'settings', path: '/settings', full: true },
   { name: 'sign-in', path: '/?auth=firebase' },
   { name: 'desktop-today', path: '/?scenario=ready', viewport: desktop },
   { name: 'desktop-reader', path: '/lessons/l-harmonic', viewport: desktop },
+  {
+    name: 'desktop-note',
+    path: '/lessons/l-vermeer?note=n-wall',
+    viewport: desktop,
+  },
 ];
 
 const browser = await chromium.launch();

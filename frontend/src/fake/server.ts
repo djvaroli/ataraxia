@@ -22,11 +22,13 @@ import type {
   Today,
   WorkerStatus,
 } from '../lib/api';
+import { asRecord, HttpError } from './http';
 import {
   PREPARED_TEMPLATES,
   SAMPLE_LESSONS,
   type SampleLesson,
 } from './lessons';
+import { FakeNotes } from './notes';
 
 export const CATALOG: SubjectInfo[] = [
   {
@@ -130,6 +132,8 @@ interface Failure {
   code: ErrorCode;
   message: string;
   times: number;
+  /** The request is carried out, and only its response is lost. */
+  afterwards?: boolean;
 }
 
 interface StoredLesson {
@@ -156,34 +160,30 @@ function emptyState(): LessonState {
   };
 }
 
-class HttpError extends Error {
-  readonly status: number;
-  readonly code: ErrorCode;
-  constructor(status: number, code: ErrorCode, message: string) {
-    super(message);
-    this.status = status;
-    this.code = code;
-  }
-}
-
 export class FakeServer {
   readonly requests: RecordedRequest[] = [];
   readonly readingReports = new Map<
     string,
     { lessonId: string; seconds: number; scroll: number }
   >();
+  readonly notes: FakeNotes;
   me: Me;
   worker: WorkerStatus;
   lessonsPerDay = 8;
   advanceEveryMs: number | undefined;
   dailyWhenNone: 'waiting' | 'not_scheduled' = 'not_scheduled';
 
-  private readonly now: () => Date;
+  readonly now: () => Date;
   private readonly authMode: ClientConfig['auth_mode'];
   private readonly latency: number;
   private readonly lessons = new Map<string, StoredLesson>();
   private readonly jobs: Job[] = [];
   private readonly failures: Failure[] = [];
+  private readonly held: {
+    method: string;
+    path: RegExp;
+    until: Promise<void>;
+  }[] = [];
   private nextId = 1;
   private usedToday = 0;
   private lastAdvance: number;
@@ -213,6 +213,11 @@ export class FakeServer {
       login_expires_at: null,
       claude_logged_in: true,
     };
+    this.notes = new FakeNotes({
+      now: this.now,
+      lesson: (id) => this.findLesson(id),
+      worker: () => this.worker,
+    });
     for (const sample of SAMPLE_LESSONS) this.addSample(sample);
     this.applyScenario(options.scenario ?? 'ready');
   }
@@ -238,6 +243,10 @@ export class FakeServer {
     if (this.latency > 0) {
       await new Promise((resolve) => setTimeout(resolve, this.latency));
     }
+    const holds = this.held.filter(
+      (hold) => hold.method === method && hold.path.test(url.pathname),
+    );
+    if (holds.length > 0) await Promise.all(holds.map(({ until }) => until));
     const failure = this.failures.find(
       (item) =>
         item.path.test(url.pathname) &&
@@ -247,6 +256,9 @@ export class FakeServer {
       failure.times -= 1;
       if (failure.times <= 0) {
         this.failures.splice(this.failures.indexOf(failure), 1);
+      }
+      if (failure.afterwards) {
+        this.route(method, url.pathname, url.searchParams, body);
       }
       return errorResponse(failure.status, failure.code, failure.message);
     }
@@ -283,6 +295,18 @@ export class FakeServer {
   /** Make the next `times` matching requests fail. */
   failNext(failure: Omit<Failure, 'times'> & { times?: number }): void {
     this.failures.push({ times: 1, ...failure });
+  }
+
+  /** Keep matching requests waiting until the function this returns is called. */
+  hold(method: string, path: RegExp): () => void {
+    let release = () => {};
+    const until = new Promise<void>((resolve) => (release = resolve));
+    const hold = { method, path, until };
+    this.held.push(hold);
+    return () => {
+      this.held.splice(this.held.indexOf(hold), 1);
+      release();
+    };
   }
 
   requestsTo(method: string, path: RegExp): RecordedRequest[] {
@@ -636,6 +660,7 @@ export class FakeServer {
     if (now - this.lastAdvance >= this.advanceEveryMs) {
       this.lastAdvance = now;
       this.advanceJobs();
+      this.notes.advance();
     }
   }
 
@@ -726,6 +751,12 @@ export class FakeServer {
   ): unknown {
     const p = path.replace(/^\/api\/v1/, '');
     const now = this.now().toISOString();
+    if (p.includes('/notes')) {
+      if (method === 'GET') this.maybeAdvance();
+      const answered = this.notes.route(method, p, body);
+      // What the client holds must not change with the server's copy.
+      if (answered) return structuredClone(answered.body);
+    }
     if (method === 'GET' && p === '/client-config') {
       return {
         auth_mode: this.authMode,
@@ -927,6 +958,8 @@ export class FakeServer {
         preferences: this.me.preferences,
         lessons: this.sortedLessons().map((lesson) => this.withThread(lesson)),
         jobs: this.jobs,
+        notes: this.notes.all(),
+        answer_calls: [],
         calls: [],
         events: [],
         reading_sessions: [],
@@ -938,12 +971,6 @@ export class FakeServer {
 
 function isAccepted(path: string): boolean {
   return /\/(requests|follow-ups|retry|today\/lesson)$/.test(path);
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
-    : {};
 }
 
 function errorResponse(

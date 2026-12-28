@@ -7,6 +7,43 @@
  */
 import { markdownLines } from './fences';
 
+/** Commands that define others. A few that use each other make a short formula endless. */
+const DEFINITIONS = [
+  'def',
+  'gdef',
+  'edef',
+  'xdef',
+  'let',
+  'futurelet',
+  'global',
+  'newcommand',
+  'renewcommand',
+  'providecommand',
+];
+
+/**
+ * TeX from Claude cannot make links, run anything, or define commands; what is wrong in
+ * it is shown.
+ */
+export const KATEX_OPTIONS = {
+  throwOnError: false,
+  strict: 'ignore',
+  trust: false,
+  macros: {
+    ...Object.fromEntries(
+      DEFINITIONS.map((name) => [
+        `\\${name}`,
+        `\\text{\\textbackslash ${name}}`,
+      ]),
+    ),
+    // KaTeX itself numbers equations with a definition. Here the number that `\tag` gives
+    // one stands where it is written, and the automatic ones, which `\notag` is for, are
+    // hidden.
+    '\\tag@literal': '\\qquad\\text{#1}',
+    '\\nonumber': '',
+  },
+} as const;
+
 export function prepareMath(markdown: string): string {
   const out: string[] = [];
   let paragraph: string[] = [];

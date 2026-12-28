@@ -1,32 +1,45 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  type ReactNode,
   type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useNavigationType,
+  useParams,
+} from 'react-router';
 import { keys } from '../../app/queries';
 import { useApi } from '../../app/services';
 import { Icon } from '../../components/Icon';
+import { NoteMarksContext } from '../../components/noteMarks';
 import { useDocumentTitle } from '../../components/useDocumentTitle';
 import { Plate } from '../../components/Plate';
 import { SubjectLabel } from '../../components/SubjectLabel';
 import ui from '../../components/ui.module.css';
 import { ApiError, type Lesson, type ReadingReport } from '../../lib/api';
 import { formatMinutes, formatShortDate } from '../../lib/format';
-import type { PartMarks } from '../../lib/marks';
 import { FlagSheet } from './FlagSheet';
+import { GoDeeperSheet, type FollowUpChoice } from './GoDeeperSheet';
 import { LessonBody } from './LessonBody';
 import { LessonEnd } from './LessonEnd';
 import styles from './lesson.module.css';
+import { NotesButton } from './notes/NotesButton';
+import { NotesPanel } from './notes/NotesPanel';
+import { SelectionBar } from './notes/SelectionBar';
+import { UnsavedHighlights } from './notes/UnsavedHighlights';
+import { useReaderNotes } from './notes/useReaderNotes';
 import { useReadingReports, useScrollProgress } from './useReading';
 import { useLessonState } from './useLessonState';
 
 const NO_REF: RefObject<HTMLDivElement | null> = { current: null };
-const NO_MARKS: PartMarks = {};
 
 export function LessonPage() {
   const { lessonId = '' } = useParams();
@@ -80,12 +93,22 @@ function useBack() {
   };
 }
 
+/** A lesson starts at its top. After Back or a reload, the browser knows the place. */
+function useStartAtTop() {
+  const arrived = useNavigationType();
+  useLayoutEffect(() => {
+    if (arrived !== 'POP') window.scrollTo(0, 0);
+  }, [arrived]);
+}
+
 function TopBar({
   lesson,
+  notesButton,
   onFlag,
   bodyRef,
 }: {
   lesson?: Lesson;
+  notesButton?: ReactNode;
   onFlag?: () => void;
   /** The lesson text, whose read fraction drives the progress line. */
   bodyRef?: RefObject<HTMLDivElement | null>;
@@ -129,6 +152,7 @@ function TopBar({
         </button>
         {lesson && (
           <div className={styles.topActions}>
+            {notesButton}
             <button
               type="button"
               className={ui.iconButton}
@@ -189,10 +213,15 @@ function TopBar({
 
 function LessonView({ lesson }: { lesson: Lesson }) {
   useDocumentTitle(lesson.title);
+  useStartAtTop();
   const api = useApi();
   const client = useQueryClient();
+  const articleRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [flagOpen, setFlagOpen] = useState(false);
+  const [followUp, setFollowUp] = useState<FollowUpChoice | null>(null);
+  const reader = useReaderNotes(lesson, articleRef);
+  const { notes, open, selected } = reader;
   const opened = useRef(false);
 
   useEffect(() => {
@@ -225,47 +254,91 @@ function LessonView({ lesson }: { lesson: Lesson }) {
   const total = lesson.thread.length;
 
   return (
-    <div className={styles.page} data-subject={lesson.subject}>
-      <TopBar
-        lesson={lesson}
-        onFlag={() => setFlagOpen(true)}
-        bodyRef={bodyRef}
-      />
-      <article className={styles.article}>
-        <header className={styles.header}>
-          <p className={styles.kicker}>
-            <SubjectLabel subject={lesson.subject} />
-            {total > 1 && (
-              <span className={ui.meta}>
-                Part {lesson.part} of {total}
-              </span>
-            )}
-          </p>
-          <h1 className={styles.title}>{lesson.title}</h1>
-          <p className={styles.hook}>{lesson.hook}</p>
-          <p className={`${ui.meta} ${styles.byline}`}>
-            {formatMinutes(lesson.reading_minutes)} reading ·{' '}
-            {formatShortDate(lesson.local_date)}
-            {lesson.request_text && <> · You asked: “{lesson.request_text}”</>}
-          </p>
-        </header>
-        {first && (
-          <Plate illustration={first} eager className={styles.frontispiece} />
-        )}
-        <div ref={bodyRef}>
-          <LessonBody
-            markdown={lesson.body_markdown}
-            illustrations={rest}
-            marks={NO_MARKS}
+    <NoteMarksContext value={reader.noteMarks}>
+      <div
+        className={styles.page}
+        data-subject={lesson.subject}
+        data-notes={open ? 'open' : undefined}
+      >
+        <TopBar
+          lesson={lesson}
+          notesButton={
+            <NotesButton
+              notes={notes}
+              expanded={open !== null}
+              onClick={() =>
+                open?.view === 'list'
+                  ? reader.close()
+                  : reader.show({ view: 'list' })
+              }
+            />
+          }
+          onFlag={() => setFlagOpen(true)}
+          bodyRef={bodyRef}
+        />
+        <article ref={articleRef} className={styles.article}>
+          <header className={styles.header}>
+            <p className={styles.kicker}>
+              <SubjectLabel subject={lesson.subject} />
+              {total > 1 && (
+                <span className={ui.meta}>
+                  Part {lesson.part} of {total}
+                </span>
+              )}
+            </p>
+            <h1 className={styles.title}>{lesson.title}</h1>
+            <p className={styles.hook}>{lesson.hook}</p>
+            <p className={`${ui.meta} ${styles.byline}`}>
+              {formatMinutes(lesson.reading_minutes)} reading ·{' '}
+              {formatShortDate(lesson.local_date)}
+              {lesson.request_text && (
+                <> · You asked: “{lesson.request_text}”</>
+              )}
+            </p>
+          </header>
+          {first && (
+            <Plate illustration={first} eager className={styles.frontispiece} />
+          )}
+          <div ref={bodyRef}>
+            <LessonBody
+              markdown={lesson.body_markdown}
+              illustrations={rest}
+              marks={reader.marks}
+            />
+          </div>
+          <LessonEnd
+            lesson={lesson}
+            marks={reader.marks}
+            onNote={reader.writeOnLesson}
+            onGoDeeper={setFollowUp}
           />
-        </div>
-        <LessonEnd lesson={lesson} marks={NO_MARKS} />
-      </article>
-      <FlagSheet
-        lesson={lesson}
-        open={flagOpen}
-        onClose={() => setFlagOpen(false)}
-      />
-    </div>
+        </article>
+        {selected && <SelectionBar selected={selected} onAction={reader.act} />}
+        <FlagSheet
+          lesson={lesson}
+          open={flagOpen}
+          onClose={() => setFlagOpen(false)}
+        />
+        <GoDeeperSheet
+          lesson={lesson}
+          choice={followUp}
+          onClose={() => setFollowUp(null)}
+        />
+      </div>
+      <UnsavedHighlights unsaved={reader.unsaved} onRetry={notes.mark} />
+      {open && (
+        <NotesPanel
+          subject={lesson.subject}
+          notes={notes}
+          open={open}
+          places={reader.places}
+          onOpen={reader.show}
+          onWrite={reader.writeOnLesson}
+          onBegin={reader.begin}
+          onClose={reader.close}
+          onGoDeeper={(question) => setFollowUp({ kind: 'question', question })}
+        />
+      )}
+    </NoteMarksContext>
   );
 }

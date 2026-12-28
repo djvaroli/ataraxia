@@ -45,6 +45,8 @@ export type NoteQuestion = Schemas['NoteQuestion'];
 export type NoteUpdate = Schemas['NoteUpdate'];
 export type MessageUpdate = Schemas['MessageUpdate'];
 export type NotesStatus = Schemas['NotesStatus'];
+export type NotePage = Schemas['NotePage'];
+export type ListedNote = Schemas['ListedNote'];
 export type Progress = Schemas['Progress'];
 export type SubjectProgress = Schemas['SubjectProgress'];
 export type DayActivity = Schemas['DayActivity'];
@@ -92,7 +94,7 @@ function fallbackMessage(status: number): string {
   if (status === 401) return 'Your session has ended. Sign in again.';
   if (status === 403) return 'This account isn’t the owner.';
   if (status === 404) return 'That could not be found.';
-  if (status === 429) return 'No more lessons can be requested right now.';
+  if (status === 429) return 'Today’s limit is reached.';
   if (status >= 500) return 'Ataraxia had a problem. Try again in a moment.';
   return 'The request was not accepted.';
 }
@@ -126,6 +128,9 @@ export async function getClientConfig(
   return (await response.json()) as ClientConfig;
 }
 
+/** A connection can hang without failing. Nothing here takes the server this long. */
+const ANSWER_WITHIN_MS = 30_000;
+
 interface RequestOptions {
   body?: unknown;
   signal?: AbortSignal;
@@ -150,6 +155,8 @@ export function createApiClient(fetchFn: FetchLike, getToken: TokenSource) {
     if (options.body !== undefined) {
       headers['Content-Type'] = 'application/json';
     }
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(), ANSWER_WITHIN_MS);
     let response: Response;
     try {
       response = await fetchFn(`${BASE}${path}`, {
@@ -157,12 +164,16 @@ export function createApiClient(fetchFn: FetchLike, getToken: TokenSource) {
         headers,
         body:
           options.body === undefined ? undefined : JSON.stringify(options.body),
-        signal: options.signal,
+        signal: options.signal
+          ? AbortSignal.any([options.signal, limit.signal])
+          : limit.signal,
         keepalive: options.keepalive,
       });
     } catch (error) {
       if (options.signal?.aborted) throw error;
       throw new ApiError(0, null, 'Ataraxia could not be reached.');
+    } finally {
+      clearTimeout(timer);
     }
     if (!response.ok) throw await toApiError(response);
     return response;
@@ -178,6 +189,9 @@ export function createApiClient(fetchFn: FetchLike, getToken: TokenSource) {
   }
 
   const lessonPath = (id: string) => `/lessons/${encodeURIComponent(id)}`;
+  const notePath = (id: string) => `/notes/${encodeURIComponent(id)}`;
+  const messagePath = (note: string, id: string) =>
+    `${notePath(note)}/messages/${encodeURIComponent(id)}`;
 
   return {
     getMe: (signal?: AbortSignal) => json<Me>('GET', '/me', { signal }),
@@ -227,6 +241,32 @@ export function createApiClient(fetchFn: FetchLike, getToken: TokenSource) {
         keepalive: true,
       });
     },
+
+    getLessonNotes: (id: string, signal?: AbortSignal) =>
+      json<Note[]>('GET', `${lessonPath(id)}/notes`, { signal }),
+    /** Store a note or add to it. Sent again with the same IDs, it adds nothing. */
+    putNote: (lessonId: string, id: string, update: NoteUpdate) =>
+      json<Note>(
+        'PUT',
+        `${lessonPath(lessonId)}/notes/${encodeURIComponent(id)}`,
+        { body: update },
+      ),
+    putMessage: (note: string, id: string, update: MessageUpdate) =>
+      json<Note>('PUT', messagePath(note, id), { body: update }),
+    retryQuestion: (note: string, id: string) =>
+      json<Note>('POST', `${messagePath(note, id)}/retry`),
+    /** `through` is the note's `unread_at` as it was received, to the last digit. */
+    markNoteSeen: (id: string, through: string) =>
+      json<Note>('PUT', `${notePath(id)}/seen`, { body: { through } }),
+    /** What is left of the note: null once it is gone. */
+    deleteMessage: (note: string, id: string) =>
+      json<Note | null>('DELETE', messagePath(note, id)),
+    deleteNote: async (id: string): Promise<null> => {
+      await send('DELETE', notePath(id));
+      return null;
+    },
+    getNotesStatus: (signal?: AbortSignal) =>
+      json<NotesStatus>('GET', '/notes/status', { signal }),
 
     getJob: (id: string, signal?: AbortSignal) =>
       json<Job>('GET', `/jobs/${encodeURIComponent(id)}`, { signal }),

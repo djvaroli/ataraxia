@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useState, useSyncExternalStore } from 'react';
 import { keys, useMe } from '../../app/queries';
 import { useServices } from '../../app/services';
 import { PageHeader } from '../../components/PageHeader';
@@ -306,8 +306,9 @@ function Export() {
 }
 
 function Account() {
-  const { auth, user } = useServices();
+  const { auth, drafts, user } = useServices();
   const client = useQueryClient();
+  const unsaved = useSyncExternalStore(drafts.subscribe, drafts.count);
   if (auth.mode === 'local') {
     return (
       <p className={styles.localMode}>
@@ -323,11 +324,21 @@ function Account() {
           Signed in as <span className={styles.email}>{user.email}</span>
         </p>
       )}
+      {unsaved > 0 && (
+        <p className={ui.notice}>
+          Signing out discards{' '}
+          {unsaved === 1
+            ? 'a note that is not saved yet.'
+            : `${unsaved} notes that are not saved yet.`}
+        </p>
+      )}
       <button
         type="button"
         className={ui.button}
         onClick={() => {
           client.clear();
+          // Nothing the owner wrote stays behind in a browser they leave.
+          drafts.clear();
           void auth.signOut();
         }}
       >

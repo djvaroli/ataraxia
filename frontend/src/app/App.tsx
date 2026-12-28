@@ -12,9 +12,11 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, createApiClient, getClientConfig } from '../lib/api';
 import type { AuthClient, AuthUser } from '../lib/auth';
+import { browserStorage, createDraftStore } from '../lib/drafts';
 import { Forbidden, Opening, Unavailable } from '../features/auth/Blocked';
 import { SignIn } from '../features/auth/SignIn';
 import { AppRoutes } from './AppRoutes';
+import { keys } from './queries';
 import {
   type AppDependencies,
   type Services,
@@ -143,6 +145,7 @@ function SignedIn({
     api: createApiClient(deps.fetch, () => auth.getToken()),
     auth,
     user,
+    drafts: createDraftStore(browserStorage()),
     pollMs: deps.pollMs ?? 4000,
     now: deps.now ?? (() => new Date()),
   }));
@@ -153,15 +156,28 @@ function SignedIn({
         queryCache: new QueryCache({ onError: onApiError }),
         mutationCache: new MutationCache({ onError: onApiError }),
         defaultOptions: {
+          // The app is often on this very computer, so a request is made whatever the
+          // browser thinks of its network.
           queries: {
+            networkMode: 'always',
             staleTime: 30_000,
             retry: (failures, error) => failures < 1 && isTransient(error),
           },
-          mutations: { retry: false },
+          mutations: { networkMode: 'always', retry: false },
         },
       }),
   );
   useEffect(() => () => client.clear(), [client]);
+  useEffect(() => {
+    // The browser tells this tab what another one did with a draft. When it is gone, its
+    // note has probably been stored.
+    const follow = (event: StorageEvent) => {
+      if (!services.drafts.sync(event)) return;
+      void client.invalidateQueries({ queryKey: keys.notesAll });
+    };
+    window.addEventListener('storage', follow);
+    return () => window.removeEventListener('storage', follow);
+  }, [services, client]);
 
   return (
     <ServicesContext value={services}>

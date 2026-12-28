@@ -10,6 +10,7 @@
 import type { AppDependencies } from '../app/services';
 import { createLocalAuth } from '../lib/auth';
 import { createFakeAuth } from './auth';
+import { addSampleNotes } from './sampleNotes';
 import { FakeServer, type Scenario } from './server';
 
 const SCENARIOS: Scenario[] = [
@@ -33,6 +34,7 @@ export function demoDependencies(search: string): AppDependencies {
     advanceEveryMs: params.get('advance') === 'off' ? undefined : 7000,
     latency: 120,
   });
+  addSampleNotes(server);
   return {
     fetch: server.fetch,
     createAuth: async (config) =>
