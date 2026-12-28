@@ -268,7 +268,9 @@ def main() -> None:
         raise
     finally:
         subprocess.run(
-            COMPOSE + ["down", "--volumes", "--remove-orphans"], env=ENV, check=True
+            COMPOSE + ["down", "--volumes", "--remove-orphans", "--rmi", "local"],
+            env=ENV,
+            check=True,
         )
 
 
