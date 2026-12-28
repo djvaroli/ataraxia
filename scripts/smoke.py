@@ -79,7 +79,7 @@ def check_lesson_flow(base: str) -> str:
         current = api(base, f"/api/v1/jobs/{job['id']}")
         assert isinstance(current, dict) and current["status"] != "failed", current
         prepared.update(current)
-        return current["status"] == "succeeded"
+        return bool(current["status"] == "succeeded")
 
     wait_for(ready, "the lesson to be prepared")
     lesson = api(base, f"/api/v1/lessons/{prepared['lesson_id']}")
@@ -188,9 +188,7 @@ def wait_ready(base: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--dev", action="store_true", help="also use the development override"
-    )
+    parser.add_argument("--dev", action="store_true", help="also use the development override")
     args = parser.parse_args()
     if args.dev:
         COMPOSE.extend(["-f", str(ROOT / "compose.dev.yaml")])
@@ -262,9 +260,7 @@ def main() -> None:
         wait_for(lambda: status(base, "/") == 200, "frontend through nginx")
         print("nginx recovered after upstream recreation", flush=True)
     except BaseException:
-        subprocess.run(
-            COMPOSE + ["logs", "--no-color", "--tail", "60"], env=ENV, check=False
-        )
+        subprocess.run(COMPOSE + ["logs", "--no-color", "--tail", "60"], env=ENV, check=False)
         raise
     finally:
         subprocess.run(
