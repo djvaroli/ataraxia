@@ -4,16 +4,14 @@ This is the only module that decides which adapters run.
 """
 
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from ataraxia.adapters.claude_cli import (
-    ClaudeCliConfig,
-    ClaudeCliGenerator,
-    ClaudeCliLogin,
-    SubprocessCliRunner,
-)
+from ataraxia.adapters.claude_answers import ClaudeCliAnswerer
+from ataraxia.adapters.claude_cli import ClaudeCliConfig, ClaudeCliLogin, SubprocessCliRunner
+from ataraxia.adapters.claude_lessons import ClaudeCliGenerator
 from ataraxia.adapters.clock import SystemClock
+from ataraxia.adapters.fake_answerer import FakeAnswerer
 from ataraxia.adapters.fake_generator import FakeLessonGenerator, NoIllustrations
 from ataraxia.adapters.firebase import FirebaseVerifier, GoogleSigningKeys, SigningKeySource
 from ataraxia.adapters.local_owner import LocalOwner
@@ -24,13 +22,16 @@ from ataraxia.adapters.sqlite.lessons import LessonRepository
 from ataraxia.adapters.sqlite.migrations import schema_version
 from ataraxia.adapters.sqlite.notes import NoteRepository
 from ataraxia.adapters.sqlite.profile import ProfileRepository
+from ataraxia.adapters.sqlite.questions import QuestionRepository
 from ataraxia.adapters.sqlite.status import WorkerStatusRepository
 from ataraxia.adapters.wikipedia import WikipediaIllustrations
 from ataraxia.api.auth import OwnerPolicy
 from ataraxia.api.schemas import ClientConfig, FirebaseWebConfig
+from ataraxia.application.answers import QuestionWorker
 from ataraxia.application.library import LibraryService
 from ataraxia.application.notes import NotesService
 from ataraxia.application.ports import (
+    Answerer,
     Clock,
     IllustrationResolver,
     LessonGenerator,
@@ -63,6 +64,7 @@ class Repositories:
     lessons: LessonRepository
     jobs: JobRepository
     notes: NoteRepository
+    questions: QuestionRepository
     status: WorkerStatusRepository
     activity: ActivityRepository
 
@@ -73,6 +75,7 @@ class Repositories:
             lessons=LessonRepository(database),
             jobs=JobRepository(database),
             notes=NoteRepository(database),
+            questions=QuestionRepository(database),
             status=WorkerStatusRepository(database),
             activity=ActivityRepository(database),
         )
@@ -96,6 +99,7 @@ def create_export(
         repositories.lessons,
         repositories.jobs,
         repositories.notes,
+        repositories.questions,
         repositories.activity,
         preferences,
         lambda: schema_version(database),
@@ -181,7 +185,14 @@ def create_api_services(
         ),
         reading=ReadingService(repositories.lessons, preferences),
         library=LibraryService(repositories.lessons),
-        notes=NotesService(repositories.notes, repositories.lessons, preferences),
+        notes=NotesService(
+            repositories.notes,
+            repositories.questions,
+            repositories.lessons,
+            repositories.status,
+            preferences,
+            questions_per_day=settings.max_questions_per_day,
+        ),
         today=TodayService(
             repositories.jobs,
             repositories.lessons,
@@ -196,6 +207,7 @@ def create_api_services(
 
 
 def claude_config(settings: Settings) -> ClaudeCliConfig:
+    """How lessons are written."""
     return ClaudeCliConfig(
         executable=settings.claude_executable,
         model=settings.claude_model,
@@ -206,11 +218,22 @@ def claude_config(settings: Settings) -> ClaudeCliConfig:
     )
 
 
+def answer_config(settings: Settings) -> ClaudeCliConfig:
+    """How questions are answered: the same login, with the owner's choice of model."""
+    return replace(
+        claude_config(settings),
+        model=settings.answer_model,
+        effort=settings.answer_effort,
+        timeout_seconds=settings.answer_timeout_seconds,
+    )
+
+
 @dataclass(frozen=True)
 class Writer:
     """The lesson writer and its companions; `login` is None when there is no account."""
 
     generator: LessonGenerator
+    answerer: Answerer
     illustrations: IllustrationResolver
     login: LoginProbe | None
 
@@ -221,16 +244,18 @@ def create_writer(settings: Settings) -> Writer:
         runner = SubprocessCliRunner()
         return Writer(
             ClaudeCliGenerator(config, runner),
+            ClaudeCliAnswerer(answer_config(settings), runner),
             WikipediaIllustrations(),
             ClaudeCliLogin(config, runner),
         )
-    return Writer(FakeLessonGenerator(), NoIllustrations(), None)
+    return Writer(FakeLessonGenerator(), FakeAnswerer(), NoIllustrations(), None)
 
 
 @dataclass(frozen=True)
 class WorkerServices:
     database: Database
     worker: LessonWorker
+    questions: QuestionWorker
     status: WorkerStatusRepository
     login: LoginProbe | None
 
@@ -240,6 +265,7 @@ def create_worker(
     *,
     clock: Clock | None = None,
     generator: LessonGenerator | None = None,
+    answerer: Answerer | None = None,
     illustrations: IllustrationResolver | None = None,
     rng: random.Random | None = None,
 ) -> WorkerServices:
@@ -259,9 +285,19 @@ def create_worker(
         rng or random.Random(),
         lessons_per_day=settings.max_lessons_per_day,
     )
+    questions = QuestionWorker(
+        repositories.questions,
+        repositories.notes,
+        repositories.lessons,
+        repositories.status,
+        preferences,
+        answerer or writer.answerer,
+        questions_per_day=settings.max_questions_per_day,
+    )
     return WorkerServices(
         database=database,
         worker=worker,
+        questions=questions,
         status=repositories.status,
         login=None if generator else writer.login,
     )

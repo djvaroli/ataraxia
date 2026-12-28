@@ -1,7 +1,8 @@
-"""The lesson worker process: a heartbeat thread and a sequential job loop.
+"""The worker process: lessons, questions, and a heartbeat, each on its own thread.
 
-The heartbeat runs on its own thread so a long Claude call does not make the
-container look unhealthy. Only one worker may run against a database.
+A lesson takes minutes to write, so questions have their own queue and do not wait for
+it, and the heartbeat keeps the container healthy through both. Each queue takes one
+piece of work at a time. Only one worker may run against a database.
 """
 
 import logging
@@ -10,21 +11,24 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from types import FrameType
+from typing import Protocol
 
 from ataraxia.adapters.sqlite.database import Database
 from ataraxia.adapters.sqlite.migrations import migrate
 from ataraxia.adapters.sqlite.status import WorkerStatusRepository
 from ataraxia.application.ports import LoginProbe
 from ataraxia.application.worker import LessonWorker
-from ataraxia.bootstrap import create_worker
+from ataraxia.bootstrap import WorkerServices, create_worker
 from ataraxia.config import Settings
 from ataraxia.worker.healthcheck import HEARTBEAT
 
 logger = logging.getLogger(__name__)
-LOOP_SECONDS = 2
+LESSON_SECONDS = 2
+QUESTION_SECONDS = 1
 HEARTBEAT_SECONDS = 5
 LOGIN_CHECK_SECONDS = 600
 
@@ -85,31 +89,89 @@ class LoginChecks:
             )
 
 
-def run_jobs(stop: threading.Event, worker: LessonWorker, login: LoginChecks | None = None) -> None:
-    """Loop until `stop`: recover once, schedule the morning lesson, take one job.
+class Queue(Protocol):
+    """Work taken one piece at a time."""
 
-    After an unexpected error the next pass recovers again, which is safe because
-    this is the only worker and it is not inside a job at that point.
+    def recover(self) -> int:
+        """Return or fail what a stopped worker left unfinished; returns how many."""
+        ...
+
+    def step(self) -> bool:
+        """Do the next piece of work. Returns False when there was none."""
+        ...
+
+
+@dataclass(frozen=True)
+class LessonQueue:
+    """Lesson jobs, with the login check and the morning lesson in between."""
+
+    worker: LessonWorker
+    login: LoginChecks
+
+    def recover(self) -> int:
+        return self.worker.recover()
+
+    def step(self) -> bool:
+        self.login.run_if_due()
+        self.worker.ensure_morning_lesson()
+        return self.worker.step()
+
+
+def run_queue(stop: threading.Event, queue: Queue, name: str, pause: float) -> None:
+    """Loop until `stop`: recover once, then work, waiting `pause` seconds when idle.
+
+    After an unexpected error the next pass recovers again, which is safe because this
+    loop is the only one on its queue and is not inside any of its work at that point.
     """
     recover = True
     while not stop.is_set():
         busy = False
         try:
-            if login is not None:
-                login.run_if_due()
             if recover:
-                recovered = worker.recover()
+                recovered = queue.recover()
                 if recovered:
-                    logger.info("Recovered %d interrupted jobs", recovered)
+                    logger.info("Recovered %d interrupted %s", recovered, name)
                 recover = False
-            worker.ensure_morning_lesson()
-            busy = worker.step()
+            busy = queue.step()
         except Exception as error:
-            # The type only: messages can contain lesson text.
-            logger.error("Worker loop failed with %s; retrying", type(error).__name__)
+            # The type only: messages can contain lesson text or notes.
+            logger.error("Working on %s failed with %s; retrying", name, type(error).__name__)
             recover = True
         if not busy:
-            stop.wait(LOOP_SECONDS)
+            stop.wait(pause)
+
+
+def run(services: WorkerServices, stop: threading.Event, heartbeat: Path) -> None:
+    """Work until `stop`."""
+    login = LoginChecks(services.login, services.status)
+    beat = threading.Thread(
+        target=beat_until,
+        args=(stop, services.database, heartbeat),
+        name="heartbeat",
+        daemon=True,
+    )
+    questions = threading.Thread(
+        target=run_queue,
+        args=(stop, services.questions, "questions", QUESTION_SECONDS),
+        name="questions",
+        daemon=True,
+    )
+    beat.start()
+    # The first check forgets a login refused before this start. It is over before
+    # anything is asked, so that it cannot hide a login refused since.
+    try:
+        login.run_if_due()
+    except Exception as error:
+        logger.error("The first login check failed with %s", type(error).__name__)
+    questions.start()
+    try:
+        run_queue(stop, LessonQueue(services.worker, login), "lessons", LESSON_SECONDS)
+    finally:
+        stop.set()
+        # An answer still on its way after this is asked for again at the next start.
+        for thread in (beat, questions):
+            thread.join(timeout=HEARTBEAT_SECONDS)
+        heartbeat.unlink(missing_ok=True)
 
 
 def main() -> None:
@@ -127,17 +189,8 @@ def main() -> None:
     services = create_worker(Settings())
     migrate(services.database)
     logger.info("Worker started")
-    beats = threading.Thread(
-        target=beat_until, args=(stop, services.database, HEARTBEAT), daemon=True
-    )
-    beats.start()
-    try:
-        run_jobs(stop, services.worker, LoginChecks(services.login, services.status))
-    finally:
-        stop.set()
-        beats.join(timeout=HEARTBEAT_SECONDS)
-        HEARTBEAT.unlink(missing_ok=True)
-        logger.info("Worker stopped")
+    run(services, stop, HEARTBEAT)
+    logger.info("Worker stopped")
 
 
 if __name__ == "__main__":

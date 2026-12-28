@@ -89,6 +89,36 @@ def check_lesson_flow(base: str) -> str:
     return str(lesson["id"])
 
 
+def check_note_flow(base: str, lesson_id: str) -> None:
+    """Mark a passage, ask about it, and wait for the worker's answer."""
+    note = f"/api/v1/lessons/{lesson_id}/notes/{uuid4()}"
+    passage = {
+        "quote": "something concrete",
+        "prefix": "Every good lesson starts with ",
+        "suffix": ".",
+        "start": 60,
+        "paragraph": "Every good lesson starts with something concrete.",
+        "paragraph_index": 1,
+    }
+    question = {"id": str(uuid4()), "text": "Why?", "ask": True}
+    api(base, note, method="PUT", body={"passage": passage, "message": question})
+
+    def answered() -> bool:
+        state = stored_question(base, lesson_id)
+        assert state["status"] != "failed", state
+        return state["status"] == "answered"
+
+    wait_for(answered, "the question to be answered")
+
+
+def stored_question(base: str, lesson_id: str) -> dict[str, object]:
+    notes = api(base, f"/api/v1/lessons/{lesson_id}/notes")
+    assert isinstance(notes, list) and len(notes) == 1, notes
+    question = notes[0]["messages"][0]["question"]
+    assert isinstance(question, dict), notes
+    return question
+
+
 def status(base: str, path: str) -> int:
     try:
         return request(base, path)[0]
@@ -186,6 +216,8 @@ def main() -> None:
         assert request(base, "/api/v1/missing")[0] == 404
         lesson_id = check_lesson_flow(base)
         print("Lesson prepared and read through nginx; forged Host refused", flush=True)
+        check_note_flow(base, lesson_id)
+        print("Question about a passage answered by the worker", flush=True)
         for service in ("frontend", "api", "worker"):
             container = compose("ps", "--quiet", service)
             ports = subprocess.check_output(
@@ -221,6 +253,7 @@ def main() -> None:
         wait_ready(base)
         assert sql("SELECT value FROM smoke_sentinel") == "survives"
         assert api(base, f"/api/v1/lessons/{lesson_id}")
+        assert stored_question(base, lesson_id)["answer_markdown"]
         print("Database persistence across container recreation passed", flush=True)
 
         compose("up", "--detach", "--no-deps", "--force-recreate", "api", "frontend")

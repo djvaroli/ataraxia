@@ -179,7 +179,7 @@ class TestWorker:
         waiting = world.api.requests.get(job.id)
         assert (waiting.status, waiting.attempts) == ("queued", 0)
         assert waiting.next_attempt_at == world.clock.now() + timedelta(minutes=30)
-        assert world.api.today.worker(world.api.preferences.owner_time()).login_expires_at == expiry
+        assert world.api.today.today().worker.login_expires_at == expiry
         world.clock.advance(minutes=30)
         world.worker.step()
         assert world.api.requests.get(job.id).status == "queued"

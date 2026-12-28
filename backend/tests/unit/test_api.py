@@ -7,10 +7,19 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from support import FixedClock, ScriptedGenerator, local_settings, new_id, passage
+from support import (
+    FixedClock,
+    ScriptedAnswerer,
+    ScriptedGenerator,
+    local_settings,
+    new_id,
+    passage,
+)
 
 from ataraxia.adapters.fake_generator import NoIllustrations
 from ataraxia.api.main import create_app
+from ataraxia.application.answers import QuestionWorker
+from ataraxia.application.ports import GenerationError
 from ataraxia.application.worker import LessonWorker
 from ataraxia.bootstrap import create_api_services, create_worker
 
@@ -21,18 +30,25 @@ SESSION = "00000000-0000-4000-8000-000000000001"
 class Stack:
     client: TestClient
     worker: LessonWorker
+    questions: QuestionWorker
+    answerer: ScriptedAnswerer
 
 
 @pytest.fixture
 def stack(tmp_path: Path) -> Iterator[Stack]:
-    settings = local_settings(tmp_path)
+    settings = local_settings(tmp_path, max_questions_per_day=2)
     clock = FixedClock()
     app = create_app(lambda: create_api_services(settings, clock=clock))
-    worker = create_worker(
-        settings, clock=clock, generator=ScriptedGenerator(), illustrations=NoIllustrations()
-    ).worker
+    answerer = ScriptedAnswerer()
+    workers = create_worker(
+        settings,
+        clock=clock,
+        generator=ScriptedGenerator(),
+        answerer=answerer,
+        illustrations=NoIllustrations(),
+    )
     with TestClient(app, base_url="http://localhost:8080") as client:
-        yield Stack(client, worker)
+        yield Stack(client, workers.worker, workers.questions, answerer)
 
 
 def error(response_json: dict[str, object]) -> object:
@@ -280,3 +296,73 @@ def test_bad_messages_and_ids_are_refused(stack: Stack) -> None:
     assert client.put(f"{note}/not-an-id", json={"text": "Fine"}).status_code == 422
     body = {"passage": passage("words").model_dump()}
     assert client.put(f"/api/v1/lessons/{lesson_id}/notes/1", json=body).status_code == 422
+
+
+def test_questions_over_http(stack: Stack) -> None:
+    client, lesson_id = stack.client, prepared_lesson(stack)
+    note_id, first = new_id(), new_id()
+    marked = passage("blank paper").model_dump()
+    body = {"passage": marked, "message": {"id": first, "text": "Why?", "ask": True}}
+    note = client.put(f"/api/v1/lessons/{lesson_id}/notes/{note_id}", json=body).json()
+    assert note["messages"][0]["question"]["status"] == "queued"
+    second = f"/api/v1/notes/{note_id}/messages/{new_id()}"
+    refused = client.put(second, json={"text": "And how?", "ask": True})
+    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "conflict")
+    status = client.get("/api/v1/notes/status").json()
+    assert (status["unread"], status["waiting"], status["worker"]["online"]) == (0, 1, True)
+
+    assert stack.questions.step()
+    [answered] = client.get(f"/api/v1/lessons/{lesson_id}/notes").json()
+    assert "blank paper" in answered["messages"][0]["question"]["answer_markdown"]
+    assert answered["title"] == "On blank paper"
+    unread = client.get("/api/v1/notes", params={"unread": True}).json()["items"]
+    assert [item["id"] for item in unread] == [note_id]
+    seen_url = f"/api/v1/notes/{note_id}/seen"
+    seen = client.put(seen_url, json={"through": answered["unread_at"]}).json()
+    assert seen["unread_at"] is None
+    assert client.get("/api/v1/notes/status").json()["unread"] == 0
+    asked = client.get("/api/v1/notes", params={"kind": "question"}).json()["items"]
+    assert [item["id"] for item in asked] == [note_id]
+
+
+def test_question_errors(stack: Stack) -> None:
+    client, lesson_id = stack.client, prepared_lesson(stack)
+    note_id, first = new_id(), new_id()
+    body = {"message": {"id": first, "text": "Why?", "ask": True}}
+    client.put(f"/api/v1/lessons/{lesson_id}/notes/{note_id}", json=body)
+    retry = f"/api/v1/notes/{note_id}/messages/{first}/retry"
+    assert client.post(retry).status_code == 409  # It has not failed.
+    stack.answerer.errors = [GenerationError("claude_auth", "Not logged in")]
+    stack.questions.step()
+    [failed] = client.get(f"/api/v1/lessons/{lesson_id}/notes").json()
+    assert "not signed in" in failed["messages"][0]["question"]["error_message"]
+    again = client.post(retry)
+    assert again.status_code == 202
+    assert again.json()["messages"][0]["question"]["status"] == "queued"
+    assert client.post(f"/api/v1/notes/{note_id}/messages/{new_id()}/retry").status_code == 404
+
+    # A naive time is ambiguous, so it is refused rather than guessed.
+    for through in ("2026-11-24T15:00:00", "yesterday", None):
+        bad = client.put(f"/api/v1/notes/{note_id}/seen", json={"through": through})
+        assert bad.status_code == 422, through
+    known = {"through": "2026-11-24T15:00:00Z"}
+    assert client.put(f"/api/v1/notes/{new_id()}/seen", json=known).status_code == 404
+
+
+def test_the_question_limit_over_http(stack: Stack) -> None:
+    client, lesson_id = stack.client, prepared_lesson(stack)
+
+    def ask() -> tuple[str, object]:
+        """Ask in a new note; returns the question's path and its error code."""
+        note_id, message_id = new_id(), new_id()
+        body = {"message": {"id": message_id, "text": "Why?", "ask": True}}
+        put = client.put(f"/api/v1/lessons/{lesson_id}/notes/{note_id}", json=body)
+        assert put.status_code == 200
+        path = f"/api/v1/notes/{note_id}/messages/{message_id}"
+        return path, put.json()["messages"][0]["question"]["error_code"]
+
+    assert ask()[1] is None and ask()[1] is None
+    kept, code = ask()
+    assert code == "daily_limit"
+    retry = client.post(f"{kept}/retry")
+    assert (retry.status_code, retry.json()["error"]["code"]) == (429, "daily_limit")

@@ -37,10 +37,12 @@ class Passage(BaseModel):
 
 @dataclass(frozen=True)
 class NewMessage:
-    """What the owner wrote. The client chooses the ID, so sending it again adds nothing."""
+    """What the owner wrote, and whether it asks Claude. The client chooses the ID, so
+    sending it again adds nothing."""
 
     id: str
     text: str
+    ask: bool = False
 
 
 def searchable(text: str) -> str:

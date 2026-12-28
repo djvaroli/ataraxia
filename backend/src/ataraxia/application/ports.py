@@ -1,9 +1,9 @@
 """Boundaries between use cases and the outside world.
 
-The worker hands a `LessonBrief` to a `LessonGenerator` and gets validated content
-back or a `GenerationError` with a job error code. Implementations: the Claude CLI
-adapter and a deterministic fake. The API turns a bearer token into a user ID with an
-`IdentityVerifier`.
+The worker hands a `LessonBrief` to a `LessonGenerator`, or a `QuestionBrief` to an
+`Answerer`, and gets validated content back or a `GenerationError` with a job error code.
+Implementations: the Claude CLI adapters and deterministic fakes. The API turns a bearer
+token into a user ID with an `IdentityVerifier`.
 """
 
 from collections.abc import Sequence
@@ -14,11 +14,14 @@ from typing import Protocol
 from ataraxia.domain.jobs import JobErrorCode, JobKind
 from ataraxia.domain.lessons import (
     Direction,
+    GlossaryEntry,
     Illustration,
     IllustrationRequest,
     LessonContent,
     LessonLength,
 )
+from ataraxia.domain.notes import Passage
+from ataraxia.domain.questions import AnswerContent
 from ataraxia.domain.subjects import SubjectId
 
 
@@ -104,7 +107,7 @@ class GeneratedLesson:
 
 
 class GenerationError(Exception):
-    """A failed call. `code` decides whether the job retries (see domain.jobs)."""
+    """A failed call. `code` decides whether it is tried again (see domain.jobs)."""
 
     def __init__(
         self, code: JobErrorCode, message: str, usage: GenerationUsage | None = None
@@ -120,6 +123,52 @@ class LessonGenerator(Protocol):
 
         For non-topic briefs the content's subject equals `brief.subject`.
         """
+        ...
+
+
+@dataclass(frozen=True)
+class LessonText:
+    """The lesson a question is about, as the owner reads it."""
+
+    title: str
+    subject: SubjectId
+    body_markdown: str
+    key_ideas: Sequence[str]
+    glossary: Sequence[GlossaryEntry]
+
+
+@dataclass(frozen=True)
+class Exchange:
+    """Something the owner wrote earlier in a note, and Claude's answer if it has one."""
+
+    text: str
+    answer: str | None
+
+
+@dataclass(frozen=True)
+class QuestionBrief:
+    """Everything Claude needs to answer one question; nothing else personal is sent.
+
+    `passage` is None when the note is about the lesson as a whole. `earlier` is in the
+    order written.
+    """
+
+    lesson: LessonText
+    passage: Passage | None
+    earlier: Sequence[Exchange]
+    question: str
+
+
+@dataclass(frozen=True)
+class GeneratedAnswer:
+    content: AnswerContent
+    usage: GenerationUsage
+    prompt_version: str
+
+
+class Answerer(Protocol):
+    def answer(self, brief: QuestionBrief) -> GeneratedAnswer:
+        """Answer one question. Raises `GenerationError`; never returns invalid content."""
         ...
 
 

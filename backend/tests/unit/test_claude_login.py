@@ -1,16 +1,20 @@
 """The worker records whether Claude is signed in, and the API reports it."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from support import make_world
 
-from ataraxia.adapters.claude_cli import ClaudeCliGenerator, ClaudeCliLogin
+from ataraxia.adapters.claude_answers import ClaudeCliAnswerer
+from ataraxia.adapters.claude_cli import ClaudeCliLogin
+from ataraxia.adapters.claude_lessons import ClaudeCliGenerator
+from ataraxia.adapters.fake_answerer import FakeAnswerer
 from ataraxia.adapters.fake_generator import FakeLessonGenerator
 from ataraxia.adapters.wikipedia import WikipediaIllustrations
 from ataraxia.application.ports import GenerationError, GenerationUsage, LoginStatus
-from ataraxia.bootstrap import claude_config, create_writer
+from ataraxia.bootstrap import answer_config, claude_config, create_writer
 from ataraxia.config import Settings
 from ataraxia.worker.__main__ import LoginChecks
 
@@ -114,5 +118,13 @@ def test_writer_follows_the_generator_setting(
     assert config.config_dir == "/home/app/.claude"
     assert "oat-secret" not in repr(settings)
 
+    # Answers use the same login with the model and effort the owner chose for them.
+    assert isinstance(writer.answerer, ClaudeCliAnswerer)
+    answers = answer_config(settings)
+    assert (answers.model, answers.effort) == ("claude-opus-5-5", "high")
+    assert answers.timeout_seconds == 180
+    assert replace(answers, model=config.model, effort=None, timeout_seconds=600) == config
+
     fake = create_writer(Settings(database_path=tmp_path / "app.db", generator="fake"))
     assert isinstance(fake.generator, FakeLessonGenerator) and fake.login is None
+    assert isinstance(fake.answerer, FakeAnswerer)

@@ -8,7 +8,7 @@ import sqlite3
 from collections.abc import Callable
 from datetime import date, datetime
 
-from ataraxia.adapters.sqlite import rows
+from ataraxia.adapters.sqlite import calls, rows
 from ataraxia.adapters.sqlite.database import Database
 from ataraxia.application.errors import ConflictError, LimitReachedError, NotFoundError
 from ataraxia.application.models import DailyCap, NewJob, PendingJob, Publication, Usage
@@ -17,14 +17,11 @@ from ataraxia.application.views import ExportedJob, GenerationCall, Job
 from ataraxia.domain.activity import NewEvent
 from ataraxia.domain.jobs import (
     MAX_ATTEMPTS,
-    UNCOUNTED_OUTCOMES,
     WAITING_LIMIT,
     FailureDecision,
     JobErrorCode,
     Requeue,
 )
-
-_UNCOUNTED = tuple(sorted(UNCOUNTED_OUTCOMES))
 
 
 class JobRepository:
@@ -61,7 +58,7 @@ class JobRepository:
 
     def usage(self, local_date: date) -> Usage:
         with self._database.connect() as connection:
-            return _usage(connection, local_date.isoformat())
+            return _usage(connection, local_date)
 
     def all_jobs(self) -> list[ExportedJob]:
         with self._database.connect() as connection:
@@ -160,13 +157,7 @@ class JobRepository:
             running = connection.execute(
                 "SELECT id, attempts FROM generation_jobs WHERE status = 'running'"
             ).fetchall()
-            connection.execute(
-                """
-                UPDATE generation_calls SET outcome = 'interrupted', finished_at = ?
-                WHERE outcome IS NULL
-                """,
-                (stamp,),
-            )
+            calls.interrupt(connection, "generation_calls", stamp)
             for row in running:
                 if row["attempts"] < MAX_ATTEMPTS:
                     connection.execute(
@@ -216,7 +207,7 @@ class JobRepository:
         """
         stamp = rows.timestamp(now)
         with self._database.transaction() as connection:
-            if _usage(connection, cap.local_date.isoformat()).used >= cap.limit:
+            if _usage(connection, cap.local_date).used >= cap.limit:
                 _fail(connection, job.id, "daily_limit", stamp)
                 rows.insert_event(connection, refused)
                 return False
@@ -288,7 +279,9 @@ class JobRepository:
                 """,
                 (publication.lesson_id, content.subject, stamp, publication.job.id),
             )
-            _finish_call(connection, publication.call_id, "succeeded", usage, stamp)
+            calls.finish(
+                connection, "generation_calls", publication.call_id, "succeeded", usage, stamp
+            )
             rows.insert_event(connection, event)
 
     def record_failure(
@@ -305,7 +298,7 @@ class JobRepository:
         only when the job fails for good."""
         stamp = rows.timestamp(now)
         with self._database.transaction() as connection:
-            _finish_call(connection, call_id, code, usage, stamp)
+            calls.finish(connection, "generation_calls", call_id, code, usage, stamp)
             if isinstance(decision, Requeue):
                 connection.execute(
                     """
@@ -332,29 +325,25 @@ def _daily_row(connection: sqlite3.Connection, local_date: str) -> sqlite3.Row |
     return row
 
 
-def _usage(connection: sqlite3.Connection, local_date: str) -> Usage:
-    used = connection.execute(
-        f"""
-        SELECT count(*) FROM generation_calls
-        WHERE local_date = ?
-            AND (outcome IS NULL OR outcome NOT IN ({rows.placeholders(_UNCOUNTED)}))
-        """,
-        (local_date, *_UNCOUNTED),
-    ).fetchone()[0]
+def _usage(connection: sqlite3.Connection, local_date: date) -> Usage:
     waiting = connection.execute(
         """
         SELECT sum(status = 'queued') AS queued, sum(status = 'running') AS running
         FROM generation_jobs WHERE status IN ('queued', 'running')
         """
     ).fetchone()
-    return Usage(used=used, queued=waiting["queued"] or 0, running=waiting["running"] or 0)
+    return Usage(
+        used=calls.counted(connection, "generation_calls", local_date),
+        queued=waiting["queued"] or 0,
+        running=waiting["running"] or 0,
+    )
 
 
 def _check_limits(connection: sqlite3.Connection, cap: DailyCap) -> None:
     """Refuse a new job when today's calls plus the queued jobs (each of which will make
     at least one more call) reach the cap, or when enough jobs are already waiting.
     A running job's call is already counted in `used`."""
-    usage = _usage(connection, cap.local_date.isoformat())
+    usage = _usage(connection, cap.local_date)
     if usage.used + usage.queued >= cap.limit:
         raise LimitReachedError("daily_limit", f"Today's limit of {cap.limit} lessons is reached.")
     if usage.queued + usage.running >= WAITING_LIMIT:
@@ -372,30 +361,4 @@ def _fail(connection: sqlite3.Connection, job_id: str, code: JobErrorCode, stamp
         WHERE id = ?
         """,
         (code, stamp, job_id),
-    )
-
-
-def _finish_call(
-    connection: sqlite3.Connection,
-    call_id: str,
-    outcome: str,
-    usage: GenerationUsage,
-    stamp: str,
-) -> None:
-    connection.execute(
-        """
-        UPDATE generation_calls SET finished_at = ?, outcome = ?, model = ?, duration_ms = ?,
-            input_tokens = ?, output_tokens = ?, cost_usd = ?
-        WHERE id = ?
-        """,
-        (
-            stamp,
-            outcome,
-            usage.model,
-            usage.duration_ms,
-            usage.input_tokens,
-            usage.output_tokens,
-            usage.cost_usd,
-            call_id,
-        ),
     )

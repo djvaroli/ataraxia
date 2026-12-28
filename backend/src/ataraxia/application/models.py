@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from pydantic import JsonValue
+
 from ataraxia.domain.activity import EventType, NewEvent
 from ataraxia.domain.jobs import JobKind
 from ataraxia.domain.lessons import Direction, Illustration, LessonContent
@@ -109,7 +111,7 @@ class NoteChange:
     now: datetime
     local_date: date
 
-    def event(self, type: EventType, **data: str) -> NewEvent:
+    def event(self, type: EventType, **data: JsonValue) -> NewEvent:
         """The record of the change, which names the note but never quotes it."""
         return NewEvent(
             type=type,
@@ -118,4 +120,26 @@ class NoteChange:
             lesson_id=self.lesson_id,
             subject=self.subject,
             data={"note_id": self.note_id, **data},
+        )
+
+
+@dataclass(frozen=True)
+class PendingQuestion:
+    """A question the worker is about to attempt or is answering."""
+
+    message_id: str
+    note_id: str
+    lesson_id: str
+    subject: SubjectId
+    attempts: int
+    queued_at: datetime
+
+    def change(self, now: datetime, local_date: date) -> NoteChange:
+        """A change to the question's note at `now`."""
+        return NoteChange(
+            note_id=self.note_id,
+            lesson_id=self.lesson_id,
+            subject=self.subject,
+            now=now,
+            local_date=local_date,
         )

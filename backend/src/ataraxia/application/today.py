@@ -5,20 +5,13 @@ from datetime import timedelta
 from ataraxia.adapters.sqlite.jobs import JobRepository
 from ataraxia.adapters.sqlite.lessons import LessonRepository
 from ataraxia.adapters.sqlite.status import WorkerStatusRepository
+from ataraxia.application.availability import worker_status
 from ataraxia.application.settings import OwnerTime, PreferencesService
-from ataraxia.application.views import (
-    Allowance,
-    DailySlot,
-    DailySlotStatus,
-    Job,
-    Today,
-    WorkerStatus,
-)
+from ataraxia.application.views import Allowance, DailySlot, DailySlotStatus, Job, Today
 from ataraxia.domain.jobs import WAITING_LIMIT
 
 UNFINISHED_WINDOW = timedelta(days=14)
 UNFINISHED_LIMIT = 5
-WORKER_ONLINE_WITHIN = timedelta(seconds=30)
 
 
 class TodayService:
@@ -51,7 +44,7 @@ class TodayService:
             jobs=others,
             unfinished=self._lessons.unfinished(moment.now - UNFINISHED_WINDOW, UNFINISHED_LIMIT),
             allowance=self.allowance(moment),
-            worker=self.worker(moment),
+            worker=worker_status(self._status, moment.now),
         )
 
     def daily_slot(self, moment: OwnerTime | None = None) -> DailySlot:
@@ -87,19 +80,6 @@ class TodayService:
             remaining=max(0, self._lessons_per_day - usage.used - usage.queued),
             waiting=usage.queued + usage.running,
             waiting_limit=WAITING_LIMIT,
-        )
-
-    def worker(self, moment: OwnerTime) -> WorkerStatus:
-        record = self._status.get()
-        online = (
-            record.heartbeat_at is not None
-            and moment.now - record.heartbeat_at < WORKER_ONLINE_WITHIN
-        )
-        return WorkerStatus(
-            online=online,
-            heartbeat_at=record.heartbeat_at,
-            login_expires_at=record.login_expires_at,
-            claude_logged_in=record.logged_in,
         )
 
 

@@ -7,12 +7,16 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
+from ataraxia.adapters.fake_answerer import FakeAnswerer
 from ataraxia.adapters.fake_generator import FakeLessonGenerator, NoIllustrations
 from ataraxia.adapters.sqlite.migrations import migrate
+from ataraxia.application.answers import QuestionWorker
 from ataraxia.application.ports import (
+    GeneratedAnswer,
     GeneratedLesson,
     GenerationError,
     LessonBrief,
+    QuestionBrief,
 )
 from ataraxia.application.worker import LessonWorker
 from ataraxia.bootstrap import (
@@ -22,7 +26,7 @@ from ataraxia.bootstrap import (
     create_worker,
 )
 from ataraxia.config import Settings
-from ataraxia.domain.notes import Passage
+from ataraxia.domain.notes import NewMessage, Passage
 from ataraxia.domain.subjects import SubjectId
 
 START = datetime(2026, 11, 24, 15, 0, tzinfo=UTC)
@@ -55,6 +59,24 @@ class ScriptedGenerator:
         return self.change(generated) if self.change else generated
 
 
+@dataclass
+class ScriptedAnswerer:
+    """Fails with the queued errors first, then answers; records briefs. `meanwhile` runs
+    during each call, as things can happen while Claude is answering."""
+
+    errors: list[Exception] = field(default_factory=list)
+    briefs: list[QuestionBrief] = field(default_factory=list)
+    meanwhile: Callable[[], object] | None = None
+
+    def answer(self, brief: QuestionBrief) -> GeneratedAnswer:
+        self.briefs.append(brief)
+        if self.meanwhile:
+            self.meanwhile()
+        if self.errors:
+            raise self.errors.pop(0)
+        return FakeAnswerer().answer(brief)
+
+
 def local_settings(tmp_path: Path, **overrides: object) -> Settings:
     values: dict[str, object] = {
         "database_path": tmp_path / "app.db",
@@ -72,6 +94,7 @@ class World:
     settings: Settings
     clock: FixedClock
     generator: ScriptedGenerator
+    answerer: ScriptedAnswerer
     api: ApiServices
     workers: WorkerServices
 
@@ -79,21 +102,27 @@ class World:
     def worker(self) -> LessonWorker:
         return self.workers.worker
 
+    @property
+    def questions(self) -> QuestionWorker:
+        return self.workers.questions
+
 
 def make_world(tmp_path: Path, **overrides: object) -> World:
     settings = local_settings(tmp_path, **overrides)
     clock = FixedClock()
     generator = ScriptedGenerator()
+    answerer = ScriptedAnswerer()
     api = create_api_services(settings, clock=clock)
     migrate(api.database)
     workers = create_worker(
         settings,
         clock=clock,
         generator=generator,
+        answerer=answerer,
         illustrations=NoIllustrations(),
         rng=random.Random(7),
     )
-    return World(settings, clock, generator, api, workers)
+    return World(settings, clock, generator, answerer, api, workers)
 
 
 def event_types(world: World) -> list[str]:
@@ -118,6 +147,14 @@ def prepare_lesson(world: World, subject: SubjectId = "art") -> str:
 
 def new_id() -> str:
     return str(uuid4())
+
+
+def message(text: str) -> NewMessage:
+    return NewMessage(id=new_id(), text=text)
+
+
+def question(text: str) -> NewMessage:
+    return NewMessage(id=new_id(), text=text, ask=True)
 
 
 def passage(quote: str) -> Passage:

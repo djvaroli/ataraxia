@@ -6,7 +6,7 @@ they are the HTTP contract the frontend types are generated from.
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from ataraxia.application.views import Rating
 from ataraxia.domain.lessons import LessonLength
@@ -167,6 +167,7 @@ class ClientEvent(_Model):
 
 class MessageUpdate(_Model):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10_000)]
+    ask: bool = Field(default=False, description="Send the message to Claude as a question.")
 
 
 class FirstMessage(MessageUpdate):
@@ -180,3 +181,7 @@ class NoteUpdate(_Model):
 
     passage: Passage | None = None
     message: FirstMessage | None = None
+
+
+class SeenUpdate(_Model):
+    through: AwareDatetime = Field(description="The note's `unread_at` as it was loaded.")

@@ -1,13 +1,13 @@
-"""Lesson generation through the Claude Code CLI in print mode, on the owner's subscription.
+"""Calling Claude through the Claude Code CLI in print mode, on the owner's subscription.
 
 The CLI runs with no tools, MCP servers, project settings, or session history; an
 empty working directory; an explicit environment that never contains API keys (so
 the subscription is always what pays); and a hard timeout that ends the whole
-process group. The lesson comes back as structured output validated against
-`LessonContent`.
+process group. The answer comes back as structured output validated against a
+Pydantic model.
 
 The CLI still expands `@path` mentions in the prompt into file contents, even with
-tools disabled, and the prompt carries owner text and stored lessons. Every `@` is
+tools disabled, and prompts carry owner text and stored lessons. Every `@` is
 therefore sent with a zero-width space after it, and the space is removed from the
 answer, so no prompt can make the worker read its own files (such as its login).
 """
@@ -22,24 +22,15 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from importlib import resources
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from ataraxia.application.ports import (
-    GeneratedLesson,
-    GenerationError,
-    GenerationUsage,
-    LessonBrief,
-    LoginStatus,
-)
+from ataraxia.application.ports import GenerationError, GenerationUsage, LoginStatus
 from ataraxia.domain.jobs import JobErrorCode
-from ataraxia.domain.lessons import WORD_TARGETS, LessonContent
-from ataraxia.domain.subjects import SUBJECT_IDS, SUBJECTS, subject
 
-PROMPT_VERSION = "lesson-2026-11-24"
-SYSTEM_PROMPT = resources.files("ataraxia.adapters.prompts").joinpath("lesson_system.md")
+JsonSchema = dict[str, object]
+
 MAX_MESSAGE_CHARS = 300
 SAFE_PATH = "/usr/local/bin:/usr/bin:/bin"
 AT = "@"
@@ -117,31 +108,38 @@ def _elapsed_ms(started: float) -> int:
 
 @dataclass(frozen=True)
 class ClaudeCliConfig:
-    """Where the CLI is and how it authenticates. `oauth_token` overrides the login."""
+    """Where the CLI is, what it runs, and how it authenticates. Without an `effort` the
+    CLI uses the model's own default; `oauth_token` overrides the login."""
 
     executable: str
     model: str
     timeout_seconds: float
     home: str
+    effort: str | None = None
     config_dir: str | None = None
     oauth_token: str | None = field(default=None, repr=False)
 
 
-class ClaudeCliGenerator:
-    """`LessonGenerator` backed by `claude -p`."""
+def ask_claude[Content: BaseModel](
+    config: ClaudeCliConfig,
+    runner: CliRunner,
+    *,
+    system_prompt: str,
+    prompt: str,
+    schema: JsonSchema,
+    content: type[Content],
+) -> tuple[Content, GenerationUsage]:
+    """One call to Claude whose structured output must satisfy `schema` and `content`.
 
-    def __init__(self, config: ClaudeCliConfig, runner: CliRunner) -> None:
-        self._config = config
-        self._runner = runner
-
-    def generate(self, brief: LessonBrief) -> GeneratedLesson:
-        result = self._runner.run(
-            command(self._config, brief),
-            build_prompt(brief),
-            environment(self._config),
-            self._config.timeout_seconds,
-        )
-        return parse_result(result, brief)
+    Raises `GenerationError` with the code that decides whether to try again.
+    """
+    result = runner.run(
+        command(config, system_prompt, schema),
+        defuse_mentions(prompt),
+        environment(config),
+        config.timeout_seconds,
+    )
+    return parse_result(result, content)
 
 
 class ClaudeCliLogin:
@@ -171,7 +169,7 @@ class _AuthStatus(BaseModel):
     loginExpiresAt: datetime | None = None
 
 
-def command(config: ClaudeCliConfig, brief: LessonBrief) -> list[str]:
+def command(config: ClaudeCliConfig, system_prompt: str, schema: JsonSchema) -> list[str]:
     """The CLI arguments; flags verified against Claude Code 2.1.332."""
     return [
         config.executable,
@@ -185,12 +183,13 @@ def command(config: ClaudeCliConfig, brief: LessonBrief) -> list[str]:
         "3",
         "--model",
         config.model,
+        *(() if config.effort is None else ("--effort", config.effort)),
         "--system-prompt",
-        SYSTEM_PROMPT.read_text(encoding="utf-8"),
+        system_prompt,
         "--output-format",
         "json",
         "--json-schema",
-        json.dumps(lesson_schema(brief), separators=(",", ":")),
+        json.dumps(schema, separators=(",", ":")),
     ]
 
 
@@ -210,12 +209,9 @@ def environment(config: ClaudeCliConfig) -> dict[str, str]:
     return env
 
 
-def lesson_schema(brief: LessonBrief) -> dict[str, object]:
-    """`LessonContent`'s JSON schema with references inlined and titles removed.
-
-    A non-topic brief allows only its own subject, so the writer cannot drift.
-    """
-    schema = LessonContent.model_json_schema()
+def output_schema(content: type[BaseModel]) -> JsonSchema:
+    """A model's JSON schema with references inlined and the `title` keyword removed."""
+    schema = content.model_json_schema()
     definitions = schema.pop("$defs", {})
 
     def inline(node: object, field_names: bool = False) -> object:
@@ -234,59 +230,9 @@ def lesson_schema(brief: LessonBrief) -> dict[str, object]:
         return node
 
     inlined = inline(schema)
-    properties = inlined.get("properties") if isinstance(inlined, dict) else None
-    if not isinstance(inlined, dict) or not isinstance(properties, dict):
-        raise TypeError("LessonContent schema has no properties")
-    allowed = list(SUBJECT_IDS) if brief.subject is None else [brief.subject]
-    properties["subject"] = {"type": "string", "enum": allowed}
+    if not isinstance(inlined, dict):
+        raise TypeError(f"{content.__name__} has no object schema")
     return inlined
-
-
-def build_prompt(brief: LessonBrief) -> str:
-    """The user message: the brief as plain sections. Owner text is fenced as data."""
-    low, high = WORD_TARGETS[brief.length]
-    parts: list[str] = []
-    if brief.parent is not None:
-        parts.append(_follow_up_section(brief))
-    elif brief.topic is not None:
-        catalog = "\n".join(f"- {item.id}: {item.label} ({item.description})" for item in SUBJECTS)
-        parts.append(
-            "Write a lesson on the topic the reader asked for. Interpret the request "
-            "generously; if it is broad, choose a specific, rewarding angle on it.\n\n"
-            f"<reader_request>\n{brief.topic}\n</reader_request>\n\n"
-            "Set `subject` to the best fit from this catalog and follow that subject's "
-            f"usual approach:\n{catalog}"
-        )
-    else:
-        assert brief.subject is not None
-        parts.append(
-            "Write today's lesson. Choose the topic yourself: something specific (one "
-            "work, person, event, idea, place, or theme) rather than a survey, and "
-            "something this reader is unlikely to have studied closely."
-        )
-    if brief.subject is not None:
-        info = subject(brief.subject)
-        parts.append(f"Subject: {info.label} ({info.description}).\nGuidance: {info.guidance}")
-    parts.append(
-        f"Length: {low:,}–{high:,} words in `body_markdown`. Today's date is "
-        f"{brief.local_date.isoformat()}; use it only if a real anniversary fits naturally."
-    )
-    parts.extend(
-        section
-        for section in (
-            _titles(
-                "Recent lessons in this subject; do not repeat or closely overlap them:",
-                brief.recent_titles_in_subject,
-            ),
-            _titles("Recent lessons in other subjects; vary from them:", brief.recent_titles),
-            _titles(
-                "Lessons the reader liked (taste hints, not topics to repeat):", brief.liked_titles
-            ),
-            _titles("Lessons the reader did not enjoy:", brief.disliked_titles),
-        )
-        if section
-    )
-    return defuse_mentions("\n\n".join(parts) + "\n")
 
 
 def defuse_mentions(prompt: str) -> str:
@@ -303,36 +249,6 @@ def _restore_mentions(value: object) -> object:
     if isinstance(value, dict):
         return {key: _restore_mentions(item) for key, item in value.items()}
     return value
-
-
-def _follow_up_section(brief: LessonBrief) -> str:
-    parent = brief.parent
-    assert parent is not None
-    ideas = "\n".join(f"- {idea}" for idea in parent.key_ideas)
-    if brief.direction is not None:
-        ask = (
-            "The reader chose to go deeper in this direction:\n"
-            f"{brief.direction.title}: {brief.direction.description}"
-        )
-    else:
-        ask = (
-            "The reader asked this question after reading it:\n"
-            f"<reader_question>\n{brief.question}\n</reader_question>"
-        )
-    return (
-        "Write a follow-up to a lesson the reader has just finished. Continue the thread: "
-        "build on what it established, add a short bridge at the start, and do not "
-        "re-explain what it already covered.\n\n"
-        f'The earlier lesson, "{parent.title}", key ideas:\n{ideas}\n\n'
-        f"Its full text:\n<earlier_lesson>\n{parent.body_markdown}\n</earlier_lesson>\n\n"
-        f"{ask}"
-    )
-
-
-def _titles(heading: str, titles: Sequence[str]) -> str:
-    if not titles:
-        return ""
-    return heading + "\n" + "\n".join(f"- {title}" for title in titles)
 
 
 class _CliPayload(BaseModel):
@@ -359,7 +275,9 @@ _LIMIT_TEXT = re.compile(r"hit your .*limit|usage limit|limit reached|limit will
 _NO_VALID_OUTPUT = frozenset({"error_max_turns", "error_max_structured_output_retries"})
 
 
-def parse_result(result: CliResult, brief: LessonBrief) -> GeneratedLesson:
+def parse_result[Content: BaseModel](
+    result: CliResult, content: type[Content]
+) -> tuple[Content, GenerationUsage]:
     """Turn a CLI run into validated content, or raise `GenerationError` with a code."""
     if result.timed_out:
         raise GenerationError("claude_timeout", "Claude did not finish within the time limit")
@@ -381,15 +299,12 @@ def parse_result(result: CliResult, brief: LessonBrief) -> GeneratedLesson:
             "invalid_output", f"No structured output ({payload.subtype or 'unknown'})", usage
         )
     try:
-        content = LessonContent.model_validate(_restore_mentions(payload.structured_output))
+        return content.model_validate(_restore_mentions(payload.structured_output)), usage
     except ValidationError as error:
         fields = sorted({".".join(str(part) for part in e["loc"]) for e in error.errors()})
         raise GenerationError(
             "invalid_output", f"Output failed validation: {', '.join(fields)}", usage
         ) from None
-    if brief.subject is not None and content.subject != brief.subject:
-        raise GenerationError("invalid_output", "Output used a different subject", usage)
-    return GeneratedLesson(content=content, usage=usage, prompt_version=PROMPT_VERSION)
 
 
 def _classify(payload: _CliPayload) -> JobErrorCode:

@@ -27,8 +27,8 @@ to Claude, and then its answer is stored with it and always shown directly below
 - Deleting a note removes its text for good, so the reader asks first when anything is
   written in it. The activity record keeps only the note's ID.
 - A note has at most one unanswered question. Plain messages can be added meanwhile.
-- The first answer also gives the note a short title, so a question can be recognized
-  in a list months later.
+- Each answer comes with a short title. The first one names the note, so a question can be
+  recognized in a list months later.
 - The client chooses the IDs of notes and messages and sends them with `PUT`. A repeated
   request changes nothing, and a plain message sent again with other words is an edit,
   so trying again on a bad connection neither adds a copy nor loses a change. A
@@ -81,17 +81,18 @@ refused for login or usage limits do not count, and calls are kept when a note i
 deleted, so deleting does not reset the limit. A question over the limit is stored as
 failed, with that reason, so its words are kept and it can be tried again the next day.
 
-An answer, or a question that fails for good, marks the note unread. Opening the note
-clears the mark, but only up to what the reader had loaded, so an answer that arrives
-at that moment is not missed.
+An answer, or a question that fails for good, is unread until its note is opened. Opening
+clears the mark only up to what the reader had loaded, so an answer that arrives at that
+moment is not missed. The title and the unread mark are stored with the question they
+belong to, so neither can outlive it.
 
 ### What Claude receives
 
 The lesson's title, subject, body, key ideas, and glossary; the passage and its
 paragraph; what was written earlier in the same note, answers included (the latest
-20,000 characters); and the question. Nothing from other notes, other lessons, or the
-activity record is sent. A plain message is sent only when a later question is asked in
-the same note.
+messages, up to 24,000 characters); and the question. Nothing from other notes, other
+lessons, or the activity record is sent. A plain message is sent only when a later
+question is asked in the same note.
 
 Answers use `claude-opus-5-5` with high effort, the owner's choice, through the same
 restricted CLI call as lessons ([how](lessons.md#calling-claude)) with

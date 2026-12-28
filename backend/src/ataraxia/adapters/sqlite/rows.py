@@ -14,10 +14,12 @@ from pydantic import BaseModel, JsonValue, TypeAdapter
 
 from ataraxia.application.views import (
     ActivityEvent,
+    AnswerCall,
     GenerationCall,
     Job,
     LessonState,
     LessonSummary,
+    NoteQuestion,
     Rating,
     ReadingSession,
 )
@@ -32,6 +34,7 @@ from ataraxia.domain.jobs import (
     JobStatus,
 )
 from ataraxia.domain.lessons import Illustration
+from ataraxia.domain.questions import QUESTION_ERRORS, QUESTION_STATUSES
 from ataraxia.domain.subjects import SUBJECT_IDS, SubjectId
 
 _ILLUSTRATIONS = TypeAdapter(list[Illustration])
@@ -184,6 +187,44 @@ def generation_call(row: sqlite3.Row) -> GenerationCall:
     return GenerationCall(
         id=row["id"],
         job_id=row["job_id"],
+        local_date=date.fromisoformat(row["local_date"]),
+        started_at=parse_timestamp(row["started_at"]),
+        finished_at=parse_optional_timestamp(row["finished_at"]),
+        outcome=row["outcome"],
+        model=row["model"],
+        duration_ms=row["duration_ms"],
+        input_tokens=row["input_tokens"],
+        output_tokens=row["output_tokens"],
+        cost_usd=row["cost_usd"],
+    )
+
+
+def note_question(row: sqlite3.Row) -> NoteQuestion:
+    code = error_code(row["error_code"])
+    return NoteQuestion(
+        status=_literal(row["status"], QUESTION_STATUSES),
+        answer_markdown=row["answer"],
+        title=row["title"],
+        unread=bool(row["unread"]),
+        attempts=row["attempts"],
+        error_code=code,
+        error_message=None if code is None else QUESTION_ERRORS[code],
+        queued_at=parse_timestamp(row["queued_at"]),
+        next_attempt_at=(
+            parse_optional_timestamp(row["next_attempt_at"]) if row["status"] == "queued" else None
+        ),
+        started_at=parse_optional_timestamp(row["started_at"]),
+        finished_at=parse_optional_timestamp(row["finished_at"]),
+        model=row["model"],
+        prompt_version=row["prompt_version"],
+    )
+
+
+def answer_call(row: sqlite3.Row) -> AnswerCall:
+    return AnswerCall(
+        id=row["id"],
+        note_id=row["note_id"],
+        message_id=row["message_id"],
         local_date=date.fromisoformat(row["local_date"]),
         started_at=parse_timestamp(row["started_at"]),
         finished_at=parse_optional_timestamp(row["finished_at"]),
