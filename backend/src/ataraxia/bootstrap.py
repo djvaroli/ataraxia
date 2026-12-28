@@ -22,12 +22,14 @@ from ataraxia.adapters.sqlite.database import Database
 from ataraxia.adapters.sqlite.jobs import JobRepository
 from ataraxia.adapters.sqlite.lessons import LessonRepository
 from ataraxia.adapters.sqlite.migrations import schema_version
+from ataraxia.adapters.sqlite.notes import NoteRepository
 from ataraxia.adapters.sqlite.profile import ProfileRepository
 from ataraxia.adapters.sqlite.status import WorkerStatusRepository
 from ataraxia.adapters.wikipedia import WikipediaIllustrations
 from ataraxia.api.auth import OwnerPolicy
 from ataraxia.api.schemas import ClientConfig, FirebaseWebConfig
 from ataraxia.application.library import LibraryService
+from ataraxia.application.notes import NotesService
 from ataraxia.application.ports import (
     Clock,
     IllustrationResolver,
@@ -60,6 +62,7 @@ class Repositories:
     profile: ProfileRepository
     lessons: LessonRepository
     jobs: JobRepository
+    notes: NoteRepository
     status: WorkerStatusRepository
     activity: ActivityRepository
 
@@ -69,6 +72,7 @@ class Repositories:
             profile=ProfileRepository(database),
             lessons=LessonRepository(database),
             jobs=JobRepository(database),
+            notes=NoteRepository(database),
             status=WorkerStatusRepository(database),
             activity=ActivityRepository(database),
         )
@@ -91,6 +95,7 @@ def create_export(
     return ExportService(
         repositories.lessons,
         repositories.jobs,
+        repositories.notes,
         repositories.activity,
         preferences,
         lambda: schema_version(database),
@@ -107,6 +112,7 @@ class ApiServices:
     requests: LessonRequests
     reading: ReadingService
     library: LibraryService
+    notes: NotesService
     today: TodayService
     progress: ProgressService
     activity: ActivityService
@@ -175,6 +181,7 @@ def create_api_services(
         ),
         reading=ReadingService(repositories.lessons, preferences),
         library=LibraryService(repositories.lessons),
+        notes=NotesService(repositories.notes, repositories.lessons, preferences),
         today=TodayService(
             repositories.jobs,
             repositories.lessons,

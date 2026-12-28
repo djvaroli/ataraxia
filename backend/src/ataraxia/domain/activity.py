@@ -21,6 +21,9 @@ EventType = Literal[
     "lesson.unsaved",
     "lesson.rated",
     "lesson.flagged",
+    "note.created",
+    "note.written",
+    "note.deleted",
     "settings.updated",
 ]
 
@@ -30,7 +33,8 @@ class NewEvent:
     """One append-only record, written in the same transaction as the change it records.
 
     `data` holds IDs, codes, and small values; the only free text is the owner's own
-    topic requests, questions, and flag notes.
+    topic requests, follow-up questions, and flag notes. Events about notes never carry
+    their text, because deleting a note must remove it.
     """
 
     type: EventType
