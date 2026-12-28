@@ -58,9 +58,10 @@ sign-in (the API refuses forwarded requests in that mode, but do not rely on it)
 
 ## Backups
 
-Lessons can be written again; notes cannot. So a copy of the database leaves the Docker
-volume every day and is kept for 30 days. Both tools below need only Docker and Python 3,
-have `--help`, and exit 1 with the reason when something fails.
+Lessons can be written again; notes cannot. So copies of the database are kept outside the
+Docker volume, each for 30 days. None is made by itself until the
+[schedule](#every-day-on-macos) is installed. Both tools below need only Docker and
+Python 3, have `--help`, and exit 1 with the reason when something fails.
 
 ### Make a copy
 
