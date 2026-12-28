@@ -77,7 +77,7 @@ Copy the root `.env.example` to `.env` only if you need different defaults. Comp
 | `ATARAXIA_ANSWER_TIMEOUT_SECONDS` | `180`. How long one answer may take (30–1800). |
 | `CLAUDE_CODE_OAUTH_TOKEN` | Optional one-year token from `claude setup-token`; without it the worker uses the login on the `claude-config` volume. Never use an API key: the worker strips them so lessons always use the subscription. |
 
-The Compose stack requires no host-installed Node, Python tooling, or credentials. The host Python 3 standard library is sufficient for `scripts/smoke.py`. For editor support or direct commands, backend tooling lives in `backend/pyproject.toml` and `backend/uv.lock`; frontend scripts live in `frontend/package.json` and `frontend/package-lock.json`.
+The Compose stack requires no host-installed Node, Python tooling, or credentials. The host Python 3 standard library is sufficient for the tools in `scripts/`; `backup.py` must keep working on the Python 3.9 that macOS brings, because its daily schedule may use that one. For editor support or direct commands, backend tooling lives in `backend/pyproject.toml` and `backend/uv.lock`; frontend scripts live in `frontend/package.json` and `frontend/package-lock.json`.
 
 Container runtime versions are Python 3.12.15 (with its bundled SQLite), uv 0.11.16, Node 24.21.0, and nginx 1.30.5. All direct dependencies are exact versions and transitive dependencies are locked. TypeScript 5.9.3 satisfies both the API type generator and linter's peer requirements. Update manifests and lockfiles together, then run the checks below.
 
@@ -92,7 +92,7 @@ Every `/api/v1` route except `client-config` requires the owner: a Firebase ID t
 
 Each service has a Compose healthcheck. The worker is ready when its heartbeat thread has written the heartbeat row within 20 seconds; a failed write clears its heartbeat file and stale heartbeats fail the check. The heartbeat runs beside the lesson and question loops so a long Claude call does not mark the worker unhealthy. The loops check for work every 2 seconds and every second; SIGTERM stops them, and a job or question interrupted mid-call is requeued (or failed) when the worker starts again. nginx refreshes upstream DNS so container recreation does not require restarting the edge.
 
-SQLite runs in WAL mode with foreign keys and a five-second busy timeout; each operation opens a short-lived connection. Migrations are numbered, append-only, and tracked with `PRAGMA user_version`; the API and worker both apply them at startup inside one write transaction, and refuse a database newer than they understand. All services have bounded logs and restart policies. Local persistence does not cover host loss; off-host backup and restore are L06 work before regular personal use.
+SQLite runs in WAL mode with foreign keys and a five-second busy timeout; each operation opens a short-lived connection. Migrations are numbered, append-only, and tracked with `PRAGMA user_version`; the API and worker both apply them at startup inside one write transaction, and refuse a database newer than they understand. All services have bounded logs and restart policies. The volume does not survive `down --volumes` or losing the computer; [backups](deployment.md#backups) do.
 
 ## Data tools
 
@@ -104,7 +104,7 @@ docker compose exec api python -m ataraxia.tools stats
 docker compose exec api python -m ataraxia.tools backup /data/backups/2026-11-24.db   # refuses to overwrite
 ```
 
-`backup` uses SQLite's online backup, so it is safe while the app runs, and writes a single self-contained file.
+`backup` uses SQLite's online backup, so it is safe while the app runs, and writes a single self-contained file. It stays inside Docker; `scripts/backup.py` brings a checked copy out, and `scripts/restore.py` puts one back. Both are described under [backups](deployment.md#backups).
 
 ## Frontend without the backend
 
@@ -127,9 +127,11 @@ bash scripts/check
 python3 scripts/smoke.py
 ```
 
-`scripts/check` uses the check profile in `compose.check.yaml`, a unique Compose project, and the development build stages. It runs Ruff format/lint, mypy, pytest, Prettier, ESLint, Vitest, TypeScript, and Vite. It also verifies that the committed OpenAPI snapshot and generated TypeScript types match the backend. Unit tests use temporary SQLite files.
+`scripts/check` uses the check profile in `compose.check.yaml`, a unique Compose project, and the development build stages. It runs Ruff format/lint, mypy, pytest, Prettier, ESLint, Vitest, TypeScript, and Vite. It also verifies that the committed OpenAPI snapshot and generated TypeScript types match the backend. The Python checks cover the host tools in `scripts/` and the macOS schedule in `infra/` too. Unit tests use temporary SQLite files.
 
-`scripts/smoke.py` creates a different unique project, random edge port, and disposable data volume, and runs in local mode with the fake generator. It builds the runtime images, checks the frontend and API through nginx, requests a lesson and waits for the worker to prepare it, reads it back, asks a question about a passage and waits for the answer, confirms that a request with a non-local `Host` gets 403, verifies that internal service ports are not published, and checks WAL mode and the worker heartbeat. It then writes a test sentinel, recreates the API and worker to verify durability, and recreates the HTTP upstreams to check nginx recovery. Cleanup runs on success or failure. It never addresses the normal `ataraxia` project's volume.
+`scripts/smoke.py` creates a different unique project, random edge port, and disposable data volume, and runs in local mode with the fake generator. It builds the runtime images, checks the frontend and API through nginx, requests a lesson and waits for the worker to prepare it, reads it back, asks a question about a passage and waits for the answer, confirms that a request with a non-local `Host` gets 403, copies the database out with `scripts/backup.py`, deletes the note and gets it back with `scripts/restore.py`, verifies that internal service ports are not published, and checks WAL mode and the worker heartbeat. It then writes a test sentinel, recreates the API and worker to verify durability, and recreates the HTTP upstreams to check nginx recovery. It never addresses the normal `ataraxia` project's volume.
+
+Both remove their containers, volumes, and images on success or failure. Docker's build cache stays, so the next run is not slower.
 
 Use `python3 scripts/smoke.py --dev` to run the same checks with the development override and verify that nginx serves Vite's client and source modules and keeps Vite's WebSocket open while idle (Vite reloads the page whenever that socket drops). CI checks the compiled runtime; run this variant when changing the development setup.
 

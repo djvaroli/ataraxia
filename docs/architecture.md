@@ -228,6 +228,7 @@ The goal is that nobody but the owner can read the data or take over the host.
 ## Durability
 
 The SQLite file lives on the `ataraxia-data` volume, which survives container
-recreation. `docker compose down --volumes` deletes it. A daily off-host backup using
-SQLite's online backup is required before regular personal use; see
+recreation. `docker compose down --volumes` deletes it. `scripts/backup.py` brings a checked
+copy out of Docker and `scripts/restore.py` puts one back; a launch agent can make a copy
+every day. On the VM, copies must also leave the host. See
 [Deployment](deployment.md#backups).

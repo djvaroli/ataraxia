@@ -11,9 +11,10 @@ The app runs in Docker on one machine, uses the owner's Claude subscription thro
 the Claude Code CLI, and is reached from a phone over a private network with Firebase
 sign-in. It is an independent project, entirely separate from Osmy.
 
-Status, 27 December 2026: daily lessons, the reader, Library, Progress, and the activity
-record (L01–L05) and notes with questions to Claude (N01–N04) run locally. A daily
-backup is next, then editing lessons. See the [roadmap](docs/roadmap.md).
+Status, 28 December 2026: daily lessons, the reader, Library, Progress, and the activity
+record (L01–L05) and notes with questions to Claude (N01–N04) run locally. Tools copy the
+database out of Docker and put it back (B01); editing lessons is next. See the
+[roadmap](docs/roadmap.md).
 Contributors and coding agents follow [AGENTS.md](AGENTS.md) and the
 [agent delivery loop](docs/agent-workflow.md).
 
@@ -47,7 +48,7 @@ curl http://localhost:8080/api/v1/today
 
 The runtime stack (`docker compose up` without the override) uses Firebase sign-in and does not start until the Firebase project and owner settings in `.env.example` are filled in.
 
-Stopping the stack keeps the SQLite database on its volume. `docker compose exec api python -m ataraxia.tools --help` lists the export, stats, and backup tools. See [Local development](docs/development.md) for compiled builds, logs, every configuration setting, and storage details.
+Stopping the stack keeps the SQLite database on its volume. `docker compose exec api python -m ataraxia.tools --help` lists the export, stats, and backup tools. To keep copies of your data outside Docker, every day if you like, see [backups](docs/deployment.md#backups). See [Local development](docs/development.md) for compiled builds, logs, every configuration setting, and storage details.
 
 ## Validate
 
@@ -58,7 +59,7 @@ bash scripts/check
 python3 scripts/smoke.py
 ```
 
-The first runs formatting, lint, Python/TypeScript typechecks, tests, the frontend build, and generated API contract checks. The second checks real nginx routing, a lesson prepared end to end with the fake writer, local-mode Host checks, private service ports, database persistence, and recovery in its own disposable Compose project. Both remove only their temporary containers and volumes. CI runs the same commands.
+The first runs formatting, lint, Python/TypeScript typechecks, tests, the frontend build, and generated API contract checks. The second checks real nginx routing, a lesson prepared end to end with the fake writer, local-mode Host checks, private service ports, a backup and its restore, database persistence, and recovery in its own disposable Compose project. Both remove only the containers, volumes, and images they made. CI runs the same commands.
 
 ## Design documents
 
