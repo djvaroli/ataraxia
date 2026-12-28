@@ -79,16 +79,69 @@ keys only; Firebase sign-in works on the phone; the worker is logged in to Claud
 A daily SQLite backup leaves the host, and a restore into an empty volume shows the
 same lessons and events. See [deployment](deployment.md).
 
+### N01 Notes storage and API
+
+- A note is stored on a passage or on a lesson, with or without a message. Repeating a
+  request changes nothing; the same message ID with other words edits it, and an ID
+  already used elsewhere is refused.
+- Messages can be added, edited, and deleted; deleting a note removes its text from
+  every table, and the activity record never holds any.
+- `GET /notes` filters by kind, subject, and text, and pages without repeating or
+  skipping notes that have not changed. Search ignores case, accents, and the
+  difference between straight and typographic quotes.
+- Every request body is bounded; making, writing in, and deleting a note write their
+  events in the same transaction.
+- The migration is additive and keeps every existing row; the export contains notes.
+
+### N02 Answers from Claude
+
+- A question is answered while a lesson is being written: the two never wait for each
+  other, checked with real calls. One open question per note.
+- The daily limit is separate from lessons and holds when notes are deleted. A question
+  over it is stored, not refused. Repeating a request is recognized before any limit.
+- Attempts, usage-limit waiting, login failures, and restarts behave as they do for
+  lessons, with wording about the question. An answer to a question deleted meanwhile
+  is dropped without an error.
+- An answer stays with its question whatever is written around it, also after a retry;
+  deleting a question deletes its answer.
+- The CLI call has the lesson call's restrictions plus the configured model and effort,
+  no `@` in a prompt can become a file mention, and logs contain no note text.
+- Unit tests use a fake runner; real answers through the CLI are read before merge. The
+  smoke check asks a question with the fake answerer.
+
+### N03 Notes in the reader
+
+- Selecting text with a mouse or by touch offers Highlight, Note, Ask, and Explain;
+  a passage may cross paragraphs, formulas, lists, tables, and code.
+- Marks reappear on the same words after a reload. With changed lesson text, tests show
+  a note following moved words, choosing the right one of several repeats, and staying
+  by its paragraph with the original passage when the words are gone.
+- A note can be read, continued, edited, and deleted beside the text; an answer appears
+  without a reload, and shows as a dot on the passage when the note is closed.
+- Typed text survives a failed save, leaving the page, and a reload. Deleting written
+  notes asks first.
+- Answers are inert: no HTML, links, or images. Marks change nothing about reading
+  time or progress.
+- Works at 360 px wide and beside the text on a wide screen, in both themes, with a
+  keyboard. Screenshots are part of the PR.
+
+### N04 Finding notes again
+
+- The Notes page lists, filters, and searches; a row opens the lesson at the passage.
+- The Notes tab shows a dot while a note is unread and clears it once read; polling
+  runs only while a question is waiting.
+- Today shows one note from an earlier day, the same one all day.
+
 ## Test strategy
 
 | Layer | What it covers |
 | --- | --- |
 | Domain unit tests | Subject weighting with a seeded random generator, streaks and statistics with fixed dates and time zones, lesson content validation |
-| Application unit tests | Job creation limits, worker job processing with a fake generator and fixed clock, retries and recovery, publication, event recording |
+| Application unit tests | Job and question limits, worker processing with a fake generator and answerer and a fixed clock, retries and recovery, publication, event recording |
 | Adapter unit tests | SQLite repositories against a temporary file; token verification with test keys; CLI result classification from recorded JSON samples; Wikipedia response parsing |
 | API tests | Auth policy, validation and error mapping, a full request → worker step → read flow with fakes |
-| Frontend tests | Today states, reader actions, Library filters, settings form, with a fake API |
-| Smoke check | Real Compose stack with the fake generator: routing, private ports, persistence across recreation, a lesson prepared end to end |
+| Frontend tests | Today states, reader actions, finding passages in changed text, notes, Library and Notes filters, settings form, with a fake API |
+| Smoke check | Real Compose stack with the fake generator: routing, private ports, persistence across recreation, a lesson prepared and a question answered end to end |
 
 No unit test touches the network, Docker, Firebase, or Claude. CI runs `scripts/check`
 and `scripts/smoke.py`; neither needs credentials.
@@ -101,4 +154,4 @@ and `scripts/smoke.py`; neither needs credentials.
 | VM provider and size | Any small Linux VM with 1–2 GB RAM | L06 |
 | Private network | Tailscale with HTTPS | L06 |
 | Backup destination | A private bucket or a second machine reachable over Tailscale | L06, before regular use |
-| Claude model | `opus` | Can change any time in `.env` |
+| Claude model | `opus` for lessons; `claude-opus-5-5` with high effort for answers | Can change any time in `.env` |

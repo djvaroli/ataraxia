@@ -1,16 +1,17 @@
 # Ataraxia roadmap
 
 The goal is a private, mobile-first learning app: one Claude-written lesson a day,
-with follow-ups, a Library, and a complete activity record. Product rules live in
-[product](product.md); acceptance lives in [delivery](delivery.md). This file tracks
-outcomes.
+with follow-ups, notes and questions, a Library, and a complete activity record.
+Product rules live in [product](product.md); acceptance lives in
+[delivery](delivery.md). This file tracks outcomes.
 
 On 24 November 2026 the owner moved lessons ahead of habits. Habit items A02–A09 are
 superseded by the L-series below; the habit design remains in Git history for later.
 
-Status, 25 November 2026: L01–L05 are merged (stacks #16 and #19). The app runs
-locally in Docker with real Claude lessons once the worker is logged in. Next: the
-owner tries it and gives feedback; then L06 (VM, Tailscale, Firebase, backups).
+Status, 27 December 2026: L01–L05 are merged (stacks #16 and #19) and the owner reads
+daily lessons from the app running locally in Docker. In progress: notes (N-series).
+Next: a daily backup (B01), because notes cannot be written again the way lessons can;
+then editing lessons (E01) and L06 (VM, Tailscale, Firebase).
 
 | Item | Outcome | Depends on | State |
 | --- | --- | --- | --- |
@@ -22,6 +23,12 @@ owner tries it and gives feedback; then L06 (VM, Tailscale, Firebase, backups).
 | L04 | Lessons written through the Claude CLI (prompts, error mapping, pinned CLI in the worker image, login) and Wikipedia images | L03 | Done: [#18](https://github.com/djvaroli/ataraxia/pull/18); real lessons verified |
 | L05 | Reading-room frontend: Today, reader, follow-ups, Library, Progress, Settings, sign-in | L03 (contract) | Done: [#20](https://github.com/djvaroli/ataraxia/pull/20); browser flow verified on the real stack |
 | L06 | Private phone access on a VM over Tailscale, Claude login, daily off-host backup with a tested restore | L04, L05 | Planned; needs the owner's VM and Firebase project |
+| N01 | Highlights and notes are stored, searchable, and exported | L03 | In progress; design in [notes](notes.md) |
+| N02 | Claude answers questions about a lesson in their own queue | N01, L04 | In progress |
+| N03 | Highlight, note, and ask in the reader, with replies | N02, L05 | In progress |
+| N04 | Notes page, unread mark, and an earlier note on Today | N03 | In progress |
+| B01 | A daily copy of the database is kept outside the Docker volume, with a tested restore; the local part of L06's backup | — | Planned next |
+| E01 | Edit a lesson, by hand or by asking Claude; notes keep their place | N03 | Planned |
 
 Later, after a few weeks of use: quizzes and spaced review, recaps from the activity
 record, habit tracking, retrieval-backed lessons. See [product](product.md#later).

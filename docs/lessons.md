@@ -85,6 +85,8 @@ claude -p --safe-mode --tools "" --strict-mcp-config --no-session-persistence
        --json-schema <lesson schema>          (prompt on standard input)
 ```
 
+- Answers to questions use the same call with their own prompt, schema, model,
+  `--effort`, and timeout; see [notes](notes.md#what-claude-receives).
 - The prompt text comes from `backend/src/ataraxia/adapters/prompts/lesson_system.md`.
 - The CLI turns `@path` in a prompt into that file's contents even with tools
   disabled (verified on 2.1.332). Every `@` in the user message is followed by a
@@ -119,8 +121,9 @@ from `CLAUDE_CODE_OAUTH_TOKEN` in `.env` when that is set. Either:
 - run `claude setup-token` on a computer with a browser (it prints a one-year token)
   and put it in `.env` as `CLAUDE_CODE_OAUTH_TOKEN`, then recreate the worker.
 
-An interactive login lasts about a month (the CLI reports its end as
-`credential_expires_at`); the one-year token is the better choice on the VM.
+The CLI reports the end of an interactive login, about a month ahead, as
+`credential_expires_at`, but one has ended after 15 days in use; the one-year token is
+the better choice for anything left running.
 `docker compose exec worker claude auth status` shows the current state. The worker
 runs that check at start and every 10 minutes and records the answer, along with
 what each Claude call shows about the login, so Today can say when the worker needs
@@ -184,6 +187,10 @@ Server-side changes write their event in the same transaction as the change.
 | `lesson.saved` / `lesson.unsaved` | Saved is set or cleared | — |
 | `lesson.rated` | Rating changes | rating −1, 0, or 1 |
 | `lesson.flagged` | A problem is reported | note (up to 500 characters) |
+| `note.created` / `note.deleted` | A note is made or deleted | note ID; whether it is on a passage or the lesson |
+| `note.written` | A plain message is added (not when one is edited or removed) | note and message IDs |
+| `note.asked` | A question is asked or retried | note and message IDs |
+| `note.answered` / `note.failed` | An answer is stored, or a question fails for good | note and message IDs; model or error code |
 | `settings.updated` | Settings change | changed field names and new values |
 
 Repeating a state change with the same value writes no event.

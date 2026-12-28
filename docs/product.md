@@ -3,7 +3,8 @@
 Ataraxia gives its owner one good lesson a day: a 10–15 minute read on art, history,
 film, words, geography and geopolitics, science, mathematics, computer science, or
 another subject worth knowing. A lesson can be saved, rated, and continued into a
-deeper follow-up. Everything the owner does is recorded so that the history can be
+deeper follow-up. Passages can be highlighted, annotated, and asked about, and found
+again later. Everything the owner does is recorded so that the history can be
 reviewed later, by the owner or by Claude, to tune the lessons, write recaps, and
 eventually build quizzes.
 
@@ -18,13 +19,15 @@ in daily use; see [Later](#later).
 
 1. Open Today. The day's lesson is ready, prepared early in the morning in the
    owner's time zone, or can be started on request.
-2. Read it. Reading time and progress are recorded; there is no quiz or obligation.
+2. Read it, marking what is worth remembering and asking about what is unclear.
+   Reading time and progress are recorded; there is no quiz or obligation.
 3. At the end, mark it finished, rate it ("More like this" / "Less like this"), and
    save it if it is worth keeping.
 4. To go further, choose one of the suggested follow-up directions or ask a question
    of your own. The follow-up becomes the next part of the same thread.
 5. Any time: ask for another lesson ("Surprise me", a chosen subject, or a specific
-   topic), browse the Library, or look at Progress to see what has been covered.
+   topic), browse the Library, look through past Notes, or look at Progress to see what
+   has been covered.
 
 Unread lessons never pile up as overdue work. Missing a day costs nothing except a
 streak count.
@@ -68,6 +71,19 @@ earlier lesson and the chosen direction or question, and continues without repea
 the basics. A thread can keep growing; the reader shows where a lesson sits in its
 thread.
 
+### Notes
+
+The owner can highlight any passage, with or without a note, write a note about the
+lesson as a whole, and ask Claude about a passage or the lesson. A note is a small
+conversation: a question typed after `@ai`, or the one-tap **Explain**, is answered in
+place, and the owner can reply. Claude answers with the lesson and that note in view,
+using the model and effort the owner chose for it. Answers arrive on their own, so the
+owner can keep reading or leave; a dot shows when one has come.
+
+An answer is short and meant to clear something up. When it opens a bigger subject, the
+owner can ask for a follow-up lesson from there. Notes stay with their passage if the
+text is changed later. The design is in [notes](notes.md).
+
 ### Accuracy
 
 Lessons come from the model's knowledge, not retrieved sources. The writing guidance
@@ -83,39 +99,52 @@ Every meaningful action is stored as a timestamped event with the owner's local 
 
 - app opened; lesson requested, prepared, opened, read (time and how far), finished,
   saved or unsaved, rated, flagged, expanded into a follow-up;
+- note made or deleted, something written in one, question asked, answered, or failed;
 - settings changed; generation failures.
 
 The record is append-only and never expires. It is available through the API, a
 JSON export, and a command-line tool, so a later Claude session can pull it to tune
 subject weights and prompts, write weekly or monthly recaps, or point out patterns
 in what the owner reads. Events contain lesson IDs and subjects; the only free text
-is the owner's own topic requests, questions, and notes on flagged lessons.
+is the owner's own topic requests, follow-up questions, and notes on flagged lessons.
+What is written in notes stays out of the record, so deleting a note removes its text;
+the export includes notes separately. A follow-up lesson asked for from a note is a
+request like any other and keeps its own words.
 
 ## Screens
 
-Bottom navigation: **Today**, **Library**, **Progress**. Settings opens from Progress.
+Bottom navigation: **Today**, **Library**, **Notes**, **Progress**. Settings opens from
+Progress. A dot on Notes means an answer has arrived and has not been read.
 Wider screens keep the same structure with a centered reading column.
 
 ### Today
 
 The date, set like the masthead of an almanac, then today's lesson: subject, title,
 hook, reading time, and a clear way to begin. While it is being prepared the page says
-so plainly and updates itself. Below it: unfinished lessons to continue, and "Another
-lesson" with Surprise me, a subject list, and a box to ask for any topic. The remaining
-lessons allowed today are shown only when the limit is close.
+so plainly and updates itself. Below it: unfinished lessons to continue, one of the
+owner's earlier notes, and "Another lesson" with Surprise me, a subject list, and a box
+to ask for any topic. The remaining lessons allowed today are shown only when the limit
+is close.
 
 ### Lesson reader
 
 A narrow column of serif text with comfortable size and line spacing, a thin reading
-progress line, and minimal chrome: back, save, and a menu (flag a problem). The end
-of the lesson holds What to remember, the glossary, Further, Go deeper, the rating
-control, and Mark as finished.
+progress line, and minimal chrome: back, notes, save, and a menu (flag a problem). The
+end of the lesson holds What to remember, the glossary, Further, Go deeper, the rating
+control, and Mark as finished. Selecting text offers Highlight, Note, Ask, and Explain;
+a note opens beside the text on a wide screen and over the lower part of a phone's.
 
 ### Library
 
 Every lesson ever prepared, newest first, grouped by month. Filters: Saved, subject,
 and text search over titles, hooks, and tags. Rows show subject, title, reading time,
 and finished/saved state. Threads are visible as "Part 2 of …".
+
+### Notes
+
+Every highlight, note, and question, latest activity first, under the lesson each
+belongs to. Filters: passages only highlighted, notes, questions, unread, subject, and
+text search. Tapping one opens the lesson at that passage.
 
 ### Progress
 
@@ -157,14 +186,19 @@ be added to the phone's home screen; offline reading is deferred.
 - A daily cap on prepared lessons (default 8) protects the owner's Claude usage. The
   morning lesson counts toward it. Reaching it disables new requests until tomorrow.
 - At most three lessons can be waiting at once.
+- Questions have their own limit, 50 a day by default. A question over it is kept and
+  can be sent again the next day.
 - If Claude's usage limit is reached, the lesson waits and tries again on its own
   every half hour, and the card says so.
 - If preparation fails, the lesson card says why in plain words (Claude is not signed
   in on the server, or a generation problem) and offers a retry. Other lessons and
-  the Library keep working.
+  the Library keep working. A failed answer does the same inside its note.
 - A lesson, once prepared, does not change. There is no "reroll"; ask for another.
+  Editing a lesson, by hand or by asking Claude, is planned next.
 
 ## Later
+
+Next: editing a lesson, by hand or by asking Claude to change it.
 
 Candidates once the daily loop has been used for a few weeks, roughly in order:
 
@@ -174,4 +208,5 @@ Candidates once the daily loop has been used for a few weeks, roughly in order:
    recovered from Git history when wanted.
 4. Retrieval-backed lessons for subjects where accuracy matters most.
 
-No social features, public profiles, conversational coach, or push notifications.
+No social features, public profiles, push notifications, or open-ended chat: questions
+to Claude belong to a lesson.

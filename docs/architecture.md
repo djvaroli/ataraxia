@@ -1,7 +1,7 @@
 # Ataraxia architecture and data
 
 A React frontend and a FastAPI backend served through nginx, with a separate worker
-process that prepares lessons by calling the Claude Code CLI. Data lives in one SQLite
+process that prepares lessons and answers questions by calling the Claude Code CLI. Data lives in one SQLite
 database on a Docker volume. Everything runs under Docker Compose on one host; the
 owner's laptop needs only Docker.
 
@@ -15,10 +15,10 @@ distributed work queues are out of scope.
 | Frontend | React, TypeScript, Vite, React Router (declarative) | A small client app with no need for server rendering. |
 | UI | CSS modules, shared CSS tokens, self-hosted fonts | Consistent themes and layouts without a component framework or third-party font requests. |
 | Lesson rendering | react-markdown with GFM and KaTeX; no raw HTML | Headings, lists, tables, code, and formulas while keeping model output inert. |
-| Remote state | TanStack Query | Fetching, invalidation, polling while a lesson is being prepared. |
+| Remote state | TanStack Query | Fetching, invalidation, polling while a lesson or an answer is being prepared. |
 | Backend | FastAPI, Pydantic, typed Python | Explicit request/response contracts over small application services. |
 | Storage | SQLite (WAL mode) on a named volume | One file, real queries over the activity record, simple backups. See below. |
-| Background work | One sequential worker process | Lesson preparation takes a minute or more and must not run in API requests. |
+| Background work | One worker process: lessons one at a time, questions one at a time on a second thread | Lesson preparation takes a minute or more and must not run in API requests; an answer takes seconds and must not wait behind a lesson. |
 | Generation | Claude Code CLI in print mode, owner's subscription | The owner's requirement; tools disabled so it is a text-in, text-out call. |
 | Authentication | Firebase email/password; API verifies ID tokens and one owner UID | The owner creates the account manually; sign-up is disabled. |
 | Edge | nginx on one origin | Routes frontend and API; TLS comes from the deployment's private network. |
@@ -45,7 +45,7 @@ flowchart LR
     Edge --> API[FastAPI API]
     API --> Verify[Google signing keys]
     API --> DB[(SQLite on a volume)]
-    Worker[Lesson worker] --> DB
+    Worker[Worker: lessons and answers] --> DB
     Worker --> CLI[Claude Code CLI]
     CLI --> Claude[Claude, owner's subscription]
     Worker --> Wiki[Wikipedia API, images only]
@@ -74,7 +74,7 @@ backend/src/ataraxia/
   bootstrap.py   # Builds concrete implementations from settings
 frontend/src/
   app/           # Routing, providers, shell, tokens
-  features/      # today, lesson, library, progress, settings, auth
+  features/      # today, lesson, library, notes, progress, settings, auth
   components/    # Shared visual components
   lib/           # API client, auth client, formatting
 ```
@@ -90,6 +90,7 @@ Protocols exist where behavior crosses a boundary:
 | --- | --- | --- |
 | `IdentityVerifier` | Turn a bearer token into a verified UID | Firebase (Google keys); fixed local owner for development |
 | `LessonGenerator` | Turn a lesson brief into validated lesson content and usage | Claude CLI; deterministic fake |
+| `Answerer` | Turn a question about a lesson into a short answer, a title, and usage | Claude CLI; deterministic fake |
 | `IllustrationResolver` | Turn Wikipedia titles into image URLs and page links | Wikipedia Action API; fake |
 | `Clock` | Current UTC time | System; fixed in tests |
 
@@ -110,14 +111,20 @@ UUIDs. There is no owner column: the database belongs to the one owner.
 | `lesson_state` | Mutable per lesson: saved (and when), rating −1/0/1 (and when), first opened, finished, total reading seconds, furthest scroll, flagged note |
 | `generation_jobs` | Requested work: kind, local date, subject, topic or question, parent lesson, status (queued, running, succeeded, failed), attempts, error code, resulting lesson, timestamps. One daily job per date (unique index). |
 | `generation_calls` | One row per Claude call, inserted before the call: job, local date, duration, outcome, model, reported tokens and cost. Today's rows, minus calls refused for login or usage limits, enforce the daily cap. |
+| `notes` | One row per note: lesson, created and last-activity times, local date, passage (quote, surroundings, position, paragraph; empty for a note on the whole lesson), title, unread mark. See [Notes](notes.md). |
+| `note_messages` | The owner's messages in a note, in order: text, created and edited times |
+| `note_questions` | One row per message that asks Claude: status, attempts, error code, answer, model, prompt version, timestamps. One open question per note (unique index). |
+| `answer_calls` | One row per Claude call for a question, like `generation_calls`; enforces the separate daily question limit and outlives a deleted note |
 | `reading_sessions` | One row per reader visit: lesson, client session ID, start time, local date, cumulative seconds, furthest scroll; upserted by periodic reports |
 | `activity_events` | Append-only: sequence ID, UTC time, local date, type, lesson ID, subject, small JSON payload |
 | `worker_status` | Single row: last heartbeat, last error code, Claude login expiry, so the API can say whether lessons can be prepared |
 
 Lesson content never changes after it is stored; saving, rating, reading, and
 finishing change `lesson_state` and append events. Publishing a prepared lesson
-(lesson row, state row, job update, event) is one transaction. Export includes every
-table except internal worker status.
+(lesson row, state row, job update, event) is one transaction, and so is storing an
+answer (question, title, unread mark, event). Export includes every table except
+internal worker status. Only notes and their messages can be deleted, questions with
+their answers.
 
 ## API outline
 
@@ -129,7 +136,7 @@ and return only a status. `GET` requests never start lesson preparation.
 | --- | --- |
 | `GET /api/v1/client-config` | Public: auth mode and Firebase web configuration (public by design) |
 | `GET/PATCH /me` | Read or update settings; validates time zone, subjects, length, hour |
-| `GET /today` | Local date, today's daily lesson or its job, unfinished lessons, active jobs, remaining allowance, worker availability |
+| `GET /today` | Local date, today's daily lesson or its job, unfinished lessons, active jobs, remaining allowance, one earlier note, worker availability |
 | `POST /today/lesson` | Ensure today's daily lesson is queued (idempotent) |
 | `POST /lessons/requests` | Queue a lesson: surprise, a subject, or a topic (202) |
 | `POST /lessons/{id}/follow-ups` | Queue a follow-up with a suggested direction or own question (202) |
@@ -138,6 +145,14 @@ and return only a status. `GET` requests never start lesson preparation.
 | `GET /lessons/{id}` | Full lesson, state, and thread |
 | `PUT /lessons/{id}/saved`, `/rating`, `/finished`, `/flag` | Set state idempotently; each change appends an event |
 | `POST /lessons/{id}/opened`, `/reading` | Record an open; upsert a reading session's cumulative time and scroll |
+| `GET /lessons/{id}/notes` | A lesson's notes with their messages and answers |
+| `PUT /lessons/{id}/notes/{note}` | Store a note with a passage, a message, or both; a repeat changes nothing |
+| `PUT /notes/{id}/messages/{message}` | Add a message, as a question if asked (409 while another is unanswered), or change a plain one |
+| `DELETE /notes/{id}/messages/{message}`, `DELETE /notes/{id}` | Delete a message with its answer, or the whole note |
+| `POST /notes/{id}/messages/{message}/retry` | Queue a failed question again (202) |
+| `PUT /notes/{id}/seen` | Clear the unread mark, up to what was loaded |
+| `GET /notes` | Notes with their lesson, latest activity first, cursor-paginated; filters: kind, unread, subject, text |
+| `GET /notes/status` | Counts of unread notes and unanswered questions, for the Notes tab |
 | `POST /activity` | Client events from a short allowlist (app opened) |
 | `GET /progress` | Streaks, totals, per-subject breakdown, recent days |
 | `GET /activity` | Raw events, cursor-paginated, for analysis |
@@ -145,8 +160,8 @@ and return only a status. `GET` requests never start lesson preparation.
 
 Errors use one shape: an application code, a short message, and optional field
 details. 401 is a missing or invalid token, 403 a valid token for someone else, 404 a
-missing record, 409 a disallowed state change, 429 the daily cap or the waiting-job
-limit. Frontend types are generated from FastAPI's OpenAPI schema and checked in CI.
+missing record, 409 a disallowed state change, 429 a daily cap (lessons and questions
+each have their own) or the waiting-lesson limit. Frontend types are generated from FastAPI's OpenAPI schema and checked in CI.
 
 ## Authentication
 
@@ -188,8 +203,8 @@ The goal is that nobody but the owner can read the data or take over the host.
   [Deployment](deployment.md).
 - **Identity.** Firebase sign-in plus the owner-UID check on every application route,
   failing closed when misconfigured.
-- **Model output.** Lesson Markdown is rendered without raw HTML; links in lessons
-  are built by the frontend from search terms; image URLs come only from Wikipedia
+- **Model output.** Lesson and answer Markdown is rendered without raw HTML, links, or
+  images; links in a lesson's Further list are built by the frontend from search terms; image URLs come only from Wikipedia
   responses on `upload.wikimedia.org` or `thumb.wikimedia.org`. The runtime frontend
   sends a Content Security Policy that allows scripts only from its own origin, images
   only from itself and those two hosts, and connections only to itself and Firebase's
@@ -198,13 +213,14 @@ The goal is that nobody but the owner can read the data or take over the host.
   with no access to secrets other than its own login. The CLI still expands `@path`
   mentions into file contents even without tools, so every `@` in a prompt is made
   inert (a zero-width space follows it) and restored in the answer; otherwise a
-  topic or a stored lesson could make the worker read its own login file. The owner's
-  topic text reaches the prompt; nothing else personal does.
+  topic, a question, or a stored lesson could make the worker read its own login file.
+  The owner's topics and questions reach the prompt, and with a question the passage and
+  earlier messages of that note; nothing else personal does.
 - **Inputs.** Pydantic validation with length limits on every request body; bounded
-  pagination; daily cap and waiting-job limit on generation.
+  pagination; daily caps on lessons and questions.
 - **Secrets.** Only in an untracked `.env` on the host and the Claude login volume;
-  never in images, logs, or exports. Logs contain job IDs, codes, and timings, not
-  tokens, prompts, or lesson text.
+  never in images, logs, or exports. Logs contain job and note IDs, codes, and timings,
+  not tokens, prompts, lesson text, or notes.
 - **Containers.** Non-root users, no Linux capabilities and `no-new-privileges` for
   the API and worker, pinned images, no Docker socket mounts, restart policies,
   bounded logs. Access logs record paths without query strings.
