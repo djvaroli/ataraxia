@@ -7,12 +7,8 @@ import random
 from dataclasses import dataclass
 from pathlib import Path
 
-from ataraxia.adapters.claude_cli import (
-    ClaudeCliConfig,
-    ClaudeCliGenerator,
-    ClaudeCliLogin,
-    SubprocessCliRunner,
-)
+from ataraxia.adapters.claude_cli import ClaudeCliConfig, ClaudeCliLogin, SubprocessCliRunner
+from ataraxia.adapters.claude_lessons import ClaudeCliGenerator
 from ataraxia.adapters.clock import SystemClock
 from ataraxia.adapters.fake_generator import FakeLessonGenerator, NoIllustrations
 from ataraxia.adapters.firebase import FirebaseVerifier, GoogleSigningKeys, SigningKeySource

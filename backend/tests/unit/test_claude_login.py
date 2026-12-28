@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 from support import make_world
 
-from ataraxia.adapters.claude_cli import ClaudeCliGenerator, ClaudeCliLogin
+from ataraxia.adapters.claude_cli import ClaudeCliLogin
+from ataraxia.adapters.claude_lessons import ClaudeCliGenerator
 from ataraxia.adapters.fake_generator import FakeLessonGenerator
 from ataraxia.adapters.wikipedia import WikipediaIllustrations
 from ataraxia.application.ports import GenerationError, GenerationUsage, LoginStatus
