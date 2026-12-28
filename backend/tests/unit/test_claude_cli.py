@@ -3,6 +3,7 @@
 import json
 import stat
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -49,6 +50,9 @@ def test_command_disables_tools_customizations_and_persistence() -> None:
     assert args[args.index("--system-prompt") + 1] == "You write."
     assert args[args.index("--json-schema") + 1] == '{"type":"object"}'
     assert not any(arg.startswith("--dangerously") for arg in args)
+    assert "--effort" not in args
+    careful = command(replace(CONFIG, effort="high"), "You write.", {"type": "object"})
+    assert careful[careful.index("--effort") + 1] == "high"
 
 
 def test_environment_is_explicit_and_never_carries_api_keys(

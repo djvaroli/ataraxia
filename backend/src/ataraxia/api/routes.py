@@ -26,6 +26,7 @@ from ataraxia.api.schemas import (
     RatingUpdate,
     ReadingReport,
     SavedUpdate,
+    SeenUpdate,
     SubjectInfo,
     SubjectRequest,
     SurpriseRequest,
@@ -41,6 +42,7 @@ from ataraxia.application.views import (
     Note,
     NoteKind,
     NotePage,
+    NotesStatus,
     Progress,
     Today,
 )
@@ -245,10 +247,10 @@ def list_lesson_notes(lesson_id: str, services: Services) -> list[Note]:
     responses={**NOT_FOUND, **CONFLICT},
 )
 def put_note(lesson_id: str, note_id: ClientId, update: NoteUpdate, services: Services) -> Note:
-    """Store a note; sending it again changes nothing but its message's text. 409 when
-    the note or message ID is already used elsewhere."""
+    """Store a note; sending it again changes nothing but a plain message's text. 409
+    when the note or message ID is already used elsewhere, or as for a message."""
     first = update.message
-    message = None if first is None else NewMessage(id=first.id, text=first.text)
+    message = None if first is None else NewMessage(first.id, first.text, first.ask)
     return services.notes.put(lesson_id, note_id, update.passage, message)
 
 
@@ -260,8 +262,27 @@ def put_note(lesson_id: str, note_id: ClientId, update: NoteUpdate, services: Se
 def put_message(
     note_id: ClientId, message_id: ClientId, update: MessageUpdate, services: Services
 ) -> Note:
-    """Add a message, or change the text of one the note already has."""
-    return services.notes.put_message(note_id, NewMessage(id=message_id, text=update.text))
+    """Add a message or a question, or change the text of a plain message. 409 when a
+    question would change, or while Claude has not answered the note's last question.
+    A question over the daily limit is stored as failed."""
+    return services.notes.put_message(note_id, NewMessage(message_id, update.text, update.ask))
+
+
+@router.post(
+    "/notes/{note_id}/messages/{message_id}/retry",
+    response_model=Note,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={**NOT_FOUND, **CONFLICT, 429: {"model": ErrorBody}},
+)
+def retry_question(note_id: ClientId, message_id: ClientId, services: Services) -> Note:
+    """Ask a question that failed again."""
+    return services.notes.retry(note_id, message_id)
+
+
+@router.put("/notes/{note_id}/seen", response_model=Note, responses=NOT_FOUND)
+def mark_note_seen(note_id: ClientId, update: SeenUpdate, services: Services) -> Note:
+    """Clear the unread mark, except for an answer that arrived after `through`."""
+    return services.notes.mark_seen(note_id, update.through)
 
 
 @router.delete("/notes/{note_id}/messages/{message_id}", response_model=Note | None)
@@ -281,12 +302,20 @@ def delete_note(note_id: ClientId, services: Services) -> None:
 def list_notes(
     services: Services,
     kind: NoteKind | None = None,
+    unread: bool = False,
     subject: SubjectId | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     cursor: Annotated[str | None, Query(max_length=200)] = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
 ) -> NotePage:
-    return services.notes.page(kind=kind, subject=subject, query=q, cursor=cursor, limit=limit)
+    return services.notes.page(
+        kind=kind, unread=unread, subject=subject, query=q, cursor=cursor, limit=limit
+    )
+
+
+@router.get("/notes/status", response_model=NotesStatus)
+def get_notes_status(services: Services) -> NotesStatus:
+    return services.notes.status()
 
 
 @router.get("/progress", response_model=Progress)

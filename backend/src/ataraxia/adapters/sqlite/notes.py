@@ -8,10 +8,10 @@ import sqlite3
 from collections.abc import Sequence
 from datetime import date, datetime
 
-from ataraxia.adapters.sqlite import rows
+from ataraxia.adapters.sqlite import questions, rows
 from ataraxia.adapters.sqlite.database import Database
 from ataraxia.application.errors import ConflictError, NotFoundError
-from ataraxia.application.models import NoteChange
+from ataraxia.application.models import DailyCap, NoteChange
 from ataraxia.application.views import ListedNote, Note, NoteKind, NoteMessage
 from ataraxia.domain.notes import NewMessage, Passage, searchable
 from ataraxia.domain.subjects import SubjectId
@@ -23,11 +23,26 @@ _LISTED = """
     SELECT n.*, l.title AS lesson_title, l.subject FROM notes AS n
     JOIN lessons AS l ON l.id = n.lesson_id
 """
-_HAS_MESSAGE = "EXISTS (SELECT 1 FROM note_messages AS m WHERE m.note_id = n.id {condition})"
+_HAS_MESSAGE = "EXISTS (SELECT 1 FROM note_messages AS m WHERE m.note_id = n.id{condition})"
+_HAS_QUESTION = "EXISTS (SELECT 1 FROM note_questions AS q WHERE q.note_id = n.id{condition})"
 _KINDS: dict[NoteKind, str] = {
     "highlight": "NOT " + _HAS_MESSAGE.format(condition=""),
-    "note": _HAS_MESSAGE.format(condition=""),
+    "note": _HAS_MESSAGE.format(
+        condition=" AND m.id NOT IN (SELECT message_id FROM note_questions)"
+    ),
+    "question": _HAS_QUESTION.format(condition=""),
 }
+_MATCHES = " OR ".join(
+    (
+        "instr(searchable(n.quote), :query)",
+        "instr(searchable(l.title), :query)",
+        _HAS_MESSAGE.format(condition=" AND instr(searchable(m.text), :query)"),
+        _HAS_QUESTION.format(
+            condition=" AND (instr(searchable(q.answer), :query)"
+            " OR instr(searchable(q.title), :query))"
+        ),
+    )
+)
 
 
 class NoteRepository:
@@ -43,6 +58,10 @@ class NoteRepository:
                 "SELECT lesson_id FROM notes WHERE id = ?", (note_id,)
             ).fetchone()
         return None if row is None else str(row["lesson_id"])
+
+    def get(self, note_id: str) -> Note | None:
+        with self._database.connect() as connection:
+            return _find(connection, note_id)
 
     def for_lesson(self, lesson_id: str) -> list[Note]:
         """A lesson's notes, oldest first."""
@@ -63,6 +82,7 @@ class NoteRepository:
         self,
         *,
         kind: NoteKind | None,
+        unread: bool,
         subject: SubjectId | None,
         query: str | None,
         after: Cursor | None,
@@ -70,28 +90,25 @@ class NoteRepository:
     ) -> list[ListedNote]:
         """Notes with their lesson, latest activity first; ties are broken by ID."""
         conditions: list[str] = []
-        params: list[str | int] = []
+        params: dict[str, str | int] = {"limit": limit}
         if kind is not None:
             conditions.append(_KINDS[kind])
+        if unread:
+            conditions.append(_HAS_QUESTION.format(condition=" AND q.unread"))
         if subject is not None:
-            conditions.append("l.subject = ?")
-            params.append(subject)
+            conditions.append("l.subject = :subject")
+            params["subject"] = subject
         if query:
-            in_message = _HAS_MESSAGE.format(condition="AND instr(searchable(m.text), ?)")
-            conditions.append(
-                f"(instr(searchable(n.quote), ?) OR instr(searchable(l.title), ?) OR {in_message})"
-            )
-            params.extend([searchable(query)] * 3)
+            conditions.append(f"({_MATCHES})")
+            params["query"] = searchable(query)
         if after is not None:
-            conditions.append("(n.updated_at < ? OR (n.updated_at = ? AND n.id < ?))")
-            updated_at = rows.timestamp(after[0])
-            params.extend([updated_at, updated_at, after[1]])
+            conditions.append("(n.updated_at, n.id) < (:updated_at, :id)")
+            params |= {"updated_at": rows.timestamp(after[0]), "id": after[1]}
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         with self._database.connect() as connection:
             connection.create_function("searchable", 1, _searchable, deterministic=True)
             found = connection.execute(
-                f"{_LISTED} {where} ORDER BY n.updated_at DESC, n.id DESC LIMIT ?",
-                (*params, limit),
+                f"{_LISTED} {where} ORDER BY n.updated_at DESC, n.id DESC LIMIT :limit", params
             ).fetchall()
             messages = _messages(connection, [row["id"] for row in found])
         return [
@@ -105,11 +122,17 @@ class NoteRepository:
 
     # Writing
 
-    def put(self, change: NoteChange, passage: Passage | None, message: NewMessage | None) -> Note:
+    def put(
+        self,
+        change: NoteChange,
+        passage: Passage | None,
+        message: NewMessage | None,
+        cap: DailyCap,
+    ) -> Note:
         """Store a note on a passage or on the whole lesson, and its message if given.
 
         Raises `ConflictError` when the note's ID is used on another lesson or passage,
-        or the message's in another note.
+        and as `put_message` does.
         """
         with self._database.transaction() as connection:
             existing = _note_row(connection, change.note_id)
@@ -118,19 +141,38 @@ class NoteRepository:
             elif existing["lesson_id"] != change.lesson_id or _passage(existing) != passage:
                 raise ConflictError("This note is on another passage.")
             if message is not None:
-                _put_message(connection, change, message)
+                _put_message(connection, change, message, cap)
             return _one(connection, change.note_id)
 
-    def put_message(self, change: NoteChange, message: NewMessage) -> Note:
-        """Add the owner's message, or change its text when the note already has it.
+    def put_message(self, change: NoteChange, message: NewMessage, cap: DailyCap) -> Note:
+        """Add the owner's message, queueing it if it is a question, or change the text of
+        a plain message the note already has.
 
-        Raises `NotFoundError`, or `ConflictError` when the ID is used in another note.
+        Raises `NotFoundError`, or `ConflictError` when the ID is used in another note,
+        when a stored question would change, or when the note has an open question.
         """
         with self._database.transaction() as connection:
             if _note_row(connection, change.note_id) is None:
                 raise NotFoundError("No such note.")
-            _put_message(connection, change, message)
+            _put_message(connection, change, message, cap)
             return _one(connection, change.note_id)
+
+    def retry(self, change: NoteChange, message_id: str, cap: DailyCap) -> Note:
+        """Queue a failed question again. Raises as `questions.retry` does."""
+        with self._database.transaction() as connection:
+            questions.retry(connection, change, message_id, cap)
+            questions.touch(connection, change)
+            return _one(connection, change.note_id)
+
+    def mark_seen(self, note_id: str, through: datetime) -> Note:
+        """Clear the unread mark of everything that arrived up to `through`, so an answer
+        the owner has not been shown keeps it. Raises `NotFoundError`."""
+        with self._database.transaction() as connection:
+            connection.execute(
+                "UPDATE note_questions SET unread = 0 WHERE note_id = ? AND finished_at <= ?",
+                (note_id, rows.timestamp(through)),
+            )
+            return _one(connection, note_id)
 
     def delete_message(self, change: NoteChange, message_id: str) -> Note | None:
         """Remove a message, and with its last message a note about the lesson as a
@@ -141,7 +183,7 @@ class NoteRepository:
                 (message_id, change.note_id),
             ).rowcount
             if removed:
-                _touch(connection, change)
+                questions.touch(connection, change)
             left = _find(connection, change.note_id)
             if left is not None and left.passage is None and not left.messages:
                 _delete(connection, change)
@@ -184,10 +226,17 @@ def _insert_note(
     rows.insert_event(connection, change.event("note.created", on=on))
 
 
-def _put_message(connection: sqlite3.Connection, change: NoteChange, message: NewMessage) -> None:
+def _put_message(
+    connection: sqlite3.Connection, change: NoteChange, message: NewMessage, cap: DailyCap
+) -> None:
     stamp = rows.timestamp(change.now)
     existing = connection.execute(
-        "SELECT note_id, text FROM note_messages WHERE id = ?", (message.id,)
+        """
+        SELECT m.note_id, m.text, q.message_id IS NOT NULL AS asked FROM note_messages AS m
+        LEFT JOIN note_questions AS q ON q.message_id = m.id
+        WHERE m.id = ?
+        """,
+        (message.id,),
     ).fetchone()
     if existing is None:
         connection.execute(
@@ -198,24 +247,24 @@ def _put_message(connection: sqlite3.Connection, change: NoteChange, message: Ne
             """,
             (message.id, change.note_id, message.text, stamp, change.note_id),
         )
-        rows.insert_event(connection, change.event("note.written", message_id=message.id))
+        if message.ask:
+            questions.ask(connection, change, message.id, cap)
+        else:
+            rows.insert_event(connection, change.event("note.written", message_id=message.id))
     elif existing["note_id"] != change.note_id:
         raise ConflictError("This message belongs to another note.")
+    elif bool(existing["asked"]) != message.ask:
+        raise ConflictError("A message cannot become a question later, or stop being one.")
     elif existing["text"] == message.text:
         return
+    elif message.ask:
+        raise ConflictError("A question cannot be changed after it is asked.")
     else:
         connection.execute(
             "UPDATE note_messages SET text = ?, edited_at = ? WHERE id = ?",
             (message.text, stamp, message.id),
         )
-    _touch(connection, change)
-
-
-def _touch(connection: sqlite3.Connection, change: NoteChange) -> None:
-    connection.execute(
-        "UPDATE notes SET updated_at = ? WHERE id = ?",
-        (rows.timestamp(change.now), change.note_id),
-    )
+    questions.touch(connection, change)
 
 
 def _delete(connection: sqlite3.Connection, change: NoteChange) -> None:
@@ -247,9 +296,17 @@ def _messages(
     connection: sqlite3.Connection, note_ids: Sequence[str] | None
 ) -> dict[str, list[NoteMessage]]:
     """Messages by note, in order; of every note when `note_ids` is None."""
-    where = "" if note_ids is None else f"WHERE note_id IN ({rows.placeholders(note_ids)})"
+    where = "" if note_ids is None else f"WHERE m.note_id IN ({rows.placeholders(note_ids)})"
     found = connection.execute(
-        f"SELECT * FROM note_messages {where} ORDER BY note_id, position", tuple(note_ids or ())
+        f"""
+        SELECT m.id, m.note_id, m.text, m.created_at, m.edited_at,
+            q.message_id IS NOT NULL AS asked, q.status, q.answer, q.title, q.unread,
+            q.attempts, q.error_code, q.queued_at, q.next_attempt_at, q.started_at,
+            q.finished_at, q.model, q.prompt_version
+        FROM note_messages AS m LEFT JOIN note_questions AS q ON q.message_id = m.id
+        {where} ORDER BY m.note_id, m.position
+        """,
+        tuple(note_ids or ()),
     ).fetchall()
     grouped: dict[str, list[NoteMessage]] = {}
     for row in found:
@@ -263,18 +320,32 @@ def _message(row: sqlite3.Row) -> NoteMessage:
         text=row["text"],
         created_at=rows.parse_timestamp(row["created_at"]),
         edited_at=rows.parse_optional_timestamp(row["edited_at"]),
+        question=rows.note_question(row) if row["asked"] else None,
     )
 
 
 def _note(row: sqlite3.Row, messages: dict[str, list[NoteMessage]]) -> Note:
+    """A note with its messages. Its title and unread mark come from its questions, so
+    they always go with the answers they belong to."""
+    own = messages.get(row["id"], [])
+    asked = [message.question for message in own if message.question is not None]
     return Note(
         id=row["id"],
         lesson_id=row["lesson_id"],
+        title=next((question.title for question in asked if question.title is not None), None),
         passage=_passage(row),
         created_at=rows.parse_timestamp(row["created_at"]),
         updated_at=rows.parse_timestamp(row["updated_at"]),
+        unread_at=max(
+            (
+                question.finished_at
+                for question in asked
+                if question.unread and question.finished_at
+            ),
+            default=None,
+        ),
         local_date=date.fromisoformat(row["local_date"]),
-        messages=messages.get(row["id"], []),
+        messages=own,
     )
 
 

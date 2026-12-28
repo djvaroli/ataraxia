@@ -3,7 +3,17 @@
 from pathlib import Path
 
 import pytest
-from support import World, all_text, count, event_types, make_world, new_id, passage, prepare_lesson
+from support import (
+    World,
+    all_text,
+    count,
+    event_types,
+    make_world,
+    message,
+    new_id,
+    passage,
+    prepare_lesson,
+)
 
 from ataraxia.application.errors import ConflictError, NotFoundError
 from ataraxia.application.views import NoteKind
@@ -18,10 +28,6 @@ def world(tmp_path: Path) -> World:
 
 def note_events(world: World) -> list[str]:
     return [kind for kind in event_types(world) if kind.startswith("note.")]
-
-
-def message(text: str) -> NewMessage:
-    return NewMessage(id=new_id(), text=text)
 
 
 def highlight(world: World, lesson_id: str, quote: str = "the marked words") -> str:

@@ -14,11 +14,12 @@ from ataraxia.domain.jobs import JobErrorCode, JobKind, JobStatus
 from ataraxia.domain.lessons import Direction, FurtherItem, GlossaryEntry, Illustration
 from ataraxia.domain.notes import Passage
 from ataraxia.domain.preferences import Preferences
+from ataraxia.domain.questions import QuestionStatus
 from ataraxia.domain.subjects import SubjectId
 
 Rating = Literal[-1, 0, 1]
 DailySlotStatus = Literal["not_scheduled", "waiting", "queued", "running", "ready", "failed"]
-NoteKind = Literal["highlight", "note"]
+NoteKind = Literal["highlight", "note", "question"]
 
 
 class _Model(BaseModel):
@@ -108,19 +109,47 @@ class Job(_Model):
 # Notes
 
 
+class NoteQuestion(_Model):
+    """How far Claude is with a message that asks it something, and the answer."""
+
+    status: QuestionStatus
+    answer_markdown: str | None
+    title: str | None = Field(description="Claude's short name for what was asked.")
+    unread: bool = Field(description="The answer, or failure, has not been opened yet.")
+    attempts: int
+    error_code: JobErrorCode | None
+    error_message: str | None = Field(description="Plain-language explanation of a failure.")
+    queued_at: datetime = Field(description="When it was asked or last retried.")
+    next_attempt_at: datetime | None = Field(
+        description="When a queued question will next be tried, e.g. after a usage limit."
+    )
+    started_at: datetime | None
+    finished_at: datetime | None
+    model: str | None
+    prompt_version: str | None
+
+
 class NoteMessage(_Model):
     id: str
     text: str
     created_at: datetime
     edited_at: datetime | None
+    question: NoteQuestion | None = Field(description="Null for a plain message.")
 
 
 class Note(_Model):
     id: str
     lesson_id: str
+    title: str | None = Field(description="From the first answer; null without one.")
     passage: Passage | None = Field(description="Null for a note about the lesson as a whole.")
     created_at: datetime
-    updated_at: datetime = Field(description="When a message was last added or changed.")
+    updated_at: datetime = Field(
+        description="When something was last written, changed, answered, or failed."
+    )
+    unread_at: datetime | None = Field(
+        description="When the latest answer or failure not opened yet arrived. Send it back "
+        "to clear the mark."
+    )
     local_date: date
     messages: list[NoteMessage] = Field(description="In the order written; empty if only marked.")
 
@@ -135,6 +164,12 @@ class ListedNote(Note):
 class NotePage(_Model):
     items: list[ListedNote]
     next_cursor: str | None
+
+
+class NotesStatus(_Model):
+    unread: int = Field(description="Notes with an answer or failure not opened yet.")
+    waiting: int = Field(description="Questions Claude has not answered yet.")
+    worker: "WorkerStatus"
 
 
 # Today
@@ -243,6 +278,23 @@ class GenerationCall(_Model):
     cost_usd: float | None
 
 
+class AnswerCall(_Model):
+    """Kept when the note is deleted, so the IDs may name nothing."""
+
+    id: str
+    note_id: str
+    message_id: str
+    local_date: date
+    started_at: datetime
+    finished_at: datetime | None
+    outcome: str | None
+    model: str | None
+    duration_ms: int | None
+    input_tokens: int | None
+    output_tokens: int | None
+    cost_usd: float | None
+
+
 class ReadingSession(_Model):
     id: str
     lesson_id: str
@@ -286,3 +338,4 @@ class ExportDocument(_Model):
     events: list[ActivityEvent]
     reading_sessions: list[ReadingSession]
     notes: list[Note]
+    answer_calls: list[AnswerCall]

@@ -203,6 +203,63 @@ MIGRATIONS: Sequence[Sequence[str]] = (
         ) STRICT
         """,
     ),
+    # 5: questions to Claude. A question goes with the owner's message it belongs to;
+    # `note_id` is repeated so that an index can allow one open question per note.
+    # `answer_calls` has no foreign keys, because calls count after a note is deleted.
+    (
+        """
+        CREATE TABLE note_questions (
+            message_id TEXT PRIMARY KEY REFERENCES note_messages (id) ON DELETE CASCADE,
+            note_id TEXT NOT NULL REFERENCES notes (id) ON DELETE CASCADE,
+            status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'answered', 'failed')),
+            attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+            error_code TEXT CHECK (error_code IN (
+                'claude_auth', 'claude_usage_limit', 'claude_timeout', 'invalid_output',
+                'claude_error', 'daily_limit', 'interrupted'
+            )),
+            answer TEXT,
+            title TEXT,
+            model TEXT,
+            prompt_version TEXT,
+            unread INTEGER NOT NULL DEFAULT 0 CHECK (unread IN (0, 1)),
+            queued_at TEXT NOT NULL,
+            next_attempt_at TEXT,
+            started_at TEXT,
+            finished_at TEXT,
+            CHECK ((status = 'answered') = (answer IS NOT NULL)),
+            CHECK ((status = 'answered') = (title IS NOT NULL)),
+            CHECK ((status = 'queued') <= (next_attempt_at IS NOT NULL)),
+            CHECK ((status IN ('answered', 'failed')) = (finished_at IS NOT NULL)),
+            CHECK (unread <= (finished_at IS NOT NULL))
+        ) STRICT
+        """,
+        """
+        CREATE UNIQUE INDEX note_questions_one_open
+            ON note_questions (note_id) WHERE status IN ('queued', 'running')
+        """,
+        "CREATE INDEX note_questions_by_note ON note_questions (note_id)",
+        "CREATE INDEX note_questions_by_status ON note_questions (status, queued_at)",
+        """
+        CREATE TABLE answer_calls (
+            id TEXT PRIMARY KEY,
+            note_id TEXT NOT NULL,
+            message_id TEXT NOT NULL,
+            local_date TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            finished_at TEXT,
+            outcome TEXT CHECK (outcome IN (
+                'succeeded', 'claude_auth', 'claude_usage_limit', 'claude_timeout',
+                'invalid_output', 'claude_error', 'daily_limit', 'interrupted'
+            )),
+            model TEXT,
+            duration_ms INTEGER CHECK (duration_ms >= 0),
+            input_tokens INTEGER CHECK (input_tokens >= 0),
+            output_tokens INTEGER CHECK (output_tokens >= 0),
+            cost_usd REAL CHECK (cost_usd >= 0)
+        ) STRICT
+        """,
+        "CREATE INDEX answer_calls_by_date ON answer_calls (local_date)",
+    ),
 )
 
 SCHEMA_VERSION = len(MIGRATIONS)

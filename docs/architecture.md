@@ -111,9 +111,9 @@ UUIDs. There is no owner column: the database belongs to the one owner.
 | `lesson_state` | Mutable per lesson: saved (and when), rating −1/0/1 (and when), first opened, finished, total reading seconds, furthest scroll, flagged note |
 | `generation_jobs` | Requested work: kind, local date, subject, topic or question, parent lesson, status (queued, running, succeeded, failed), attempts, error code, resulting lesson, timestamps. One daily job per date (unique index). |
 | `generation_calls` | One row per Claude call, inserted before the call: job, local date, duration, outcome, model, reported tokens and cost. Today's rows, minus calls refused for login or usage limits, enforce the daily cap. |
-| `notes` | One row per note: lesson, created and last-activity times, local date, passage (quote, surroundings, position, paragraph; empty for a note on the whole lesson), title, unread mark. See [Notes](notes.md). |
+| `notes` | One row per note: lesson, created and last-activity times, local date, passage (quote, surroundings, position, paragraph; empty for a note on the whole lesson). See [Notes](notes.md). |
 | `note_messages` | The owner's messages in a note, in order: text, created and edited times |
-| `note_questions` | One row per message that asks Claude: status, attempts, error code, answer, model, prompt version, timestamps. One open question per note (unique index). |
+| `note_questions` | One row per message that asks Claude: status, attempts, error code, answer, title, unread mark, model, prompt version, timestamps. One open question per note (unique index). |
 | `answer_calls` | One row per Claude call for a question, like `generation_calls`; enforces the separate daily question limit and outlives a deleted note |
 | `reading_sessions` | One row per reader visit: lesson, client session ID, start time, local date, cumulative seconds, furthest scroll; upserted by periodic reports |
 | `activity_events` | Append-only: sequence ID, UTC time, local date, type, lesson ID, subject, small JSON payload |
@@ -152,7 +152,7 @@ and return only a status. `GET` requests never start lesson preparation.
 | `POST /notes/{id}/messages/{message}/retry` | Queue a failed question again (202) |
 | `PUT /notes/{id}/seen` | Clear the unread mark, up to what was loaded |
 | `GET /notes` | Notes with their lesson, latest activity first, cursor-paginated; filters: kind, unread, subject, text |
-| `GET /notes/status` | Counts of unread notes and unanswered questions, for the Notes tab |
+| `GET /notes/status` | Counts of unread notes and unanswered questions, for the Notes tab, and worker availability |
 | `POST /activity` | Client events from a short allowlist (app opened) |
 | `GET /progress` | Streaks, totals, per-subject breakdown, recent days |
 | `GET /activity` | Raw events, cursor-paginated, for analysis |

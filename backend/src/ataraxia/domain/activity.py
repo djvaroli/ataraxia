@@ -23,6 +23,9 @@ EventType = Literal[
     "lesson.flagged",
     "note.created",
     "note.written",
+    "note.asked",
+    "note.answered",
+    "note.failed",
     "note.deleted",
     "settings.updated",
 ]

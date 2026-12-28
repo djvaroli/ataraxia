@@ -1,6 +1,6 @@
 # Local development
 
-The stack runs nginx, the frontend, the API, and the worker. The API and worker share one SQLite database on the `ataraxia-data` volume. The API serves the lessons API under `/api/v1`; the worker writes lessons with the Claude Code CLI (or a deterministic fake writer), and the reading-room frontend arrives in L05. The development override runs without sign-in (local mode), so no Firebase or GCP configuration is needed. Lessons need the worker to be logged in to Claude once; see below.
+The stack runs nginx, the frontend, the API, and the worker. The API and worker share one SQLite database on the `ataraxia-data` volume. The API serves everything under `/api/v1`; the worker writes lessons and answers questions with the Claude Code CLI (or deterministic fakes). The development override runs without sign-in (local mode), so no Firebase or GCP configuration is needed. Lessons need the worker to be logged in to Claude once; see below.
 
 ## Start and stop
 
@@ -27,7 +27,7 @@ docker compose exec -it worker claude auth login
 
 Open the printed URL in your browser, sign in with your Claude account, and paste the code back into the terminal. `docker compose exec worker claude auth status` shows the result. This login lasts a few weeks; the app warns when it ends. For a longer one, run `claude setup-token` on your own computer (it prints a one-year token), put it in `.env` as `CLAUDE_CODE_OAUTH_TOKEN=…`, and recreate the worker with `docker compose up -d worker`.
 
-To try the app without Claude, start it with `ATARAXIA_GENERATOR=fake` to get sample lessons.
+To try the app without Claude, start it with `ATARAXIA_GENERATOR=fake` to get sample lessons and answers.
 
 ### Local mode
 
@@ -69,9 +69,12 @@ Copy the root `.env.example` to `.env` only if you need different defaults. Comp
 | `ATARAXIA_FIREBASE_PROJECT_ID`, `_API_KEY`, `_AUTH_DOMAIN`, `_APP_ID` | Firebase mode: the project and web app. The API verifies tokens against the project ID and serves all four to the browser through `/api/v1/client-config`; they are public by design. |
 | `ATARAXIA_DEFAULT_TIME_ZONE` | `UTC`. The owner's zone until it is set in Settings; any IANA name. |
 | `ATARAXIA_MAX_LESSONS_PER_DAY` | `8`. Daily cap on prepared lessons; see [lessons](lessons.md#requests-and-jobs). |
-| `ATARAXIA_GENERATOR` | `claude` (worker). Writes lessons with the Claude Code CLI; `fake` writes sample lessons without Claude. |
+| `ATARAXIA_MAX_QUESTIONS_PER_DAY` | `50`. Daily cap on questions to Claude; see [notes](notes.md#questions). |
+| `ATARAXIA_GENERATOR` | `claude` (worker). Writes lessons and answers with the Claude Code CLI; `fake` makes both up without Claude. |
 | `ATARAXIA_CLAUDE_MODEL` | `opus`. Any model name or alias the CLI accepts. |
 | `ATARAXIA_CLAUDE_TIMEOUT_SECONDS` | `600`. How long one lesson call may run before the worker stops it (30–1800). |
+| `ATARAXIA_ANSWER_MODEL`, `ATARAXIA_ANSWER_EFFORT` | `claude-opus-5-5` and `high`. What answers questions; the effort is `low`, `medium`, `high`, `xhigh`, or `max`. |
+| `ATARAXIA_ANSWER_TIMEOUT_SECONDS` | `180`. How long one answer may take (30–1800). |
 | `CLAUDE_CODE_OAUTH_TOKEN` | Optional one-year token from `claude setup-token`; without it the worker uses the login on the `claude-config` volume. Never use an API key: the worker strips them so lessons always use the subscription. |
 
 The Compose stack requires no host-installed Node, Python tooling, or credentials. The host Python 3 standard library is sufficient for `scripts/smoke.py`. For editor support or direct commands, backend tooling lives in `backend/pyproject.toml` and `backend/uv.lock`; frontend scripts live in `frontend/package.json` and `frontend/package-lock.json`.
@@ -87,7 +90,7 @@ Infrastructure routes intentionally need no authentication:
 
 Every `/api/v1` route except `client-config` requires the owner: a Firebase ID token for `ATARAXIA_OWNER_UID` in firebase mode, or a local request in local mode. Errors share one JSON shape (`error.code`, `error.message`, `error.fields`). Health responses do not expose connection details, data, or credentials; API docs/schema are exported during development rather than publicly served.
 
-Each service has a Compose healthcheck. The worker is ready when its heartbeat thread has written the heartbeat row within 20 seconds; a failed write clears its heartbeat file and stale heartbeats fail the check. The heartbeat runs beside the job loop so a long Claude call does not mark the worker unhealthy. The job loop checks for work every 2 seconds; SIGTERM stops it, and a job interrupted mid-call is requeued (or failed) when the worker starts again. nginx refreshes upstream DNS so container recreation does not require restarting the edge.
+Each service has a Compose healthcheck. The worker is ready when its heartbeat thread has written the heartbeat row within 20 seconds; a failed write clears its heartbeat file and stale heartbeats fail the check. The heartbeat runs beside the lesson and question loops so a long Claude call does not mark the worker unhealthy. The loops check for work every 2 seconds and every second; SIGTERM stops them, and a job or question interrupted mid-call is requeued (or failed) when the worker starts again. nginx refreshes upstream DNS so container recreation does not require restarting the edge.
 
 SQLite runs in WAL mode with foreign keys and a five-second busy timeout; each operation opens a short-lived connection. Migrations are numbered, append-only, and tracked with `PRAGMA user_version`; the API and worker both apply them at startup inside one write transaction, and refuse a database newer than they understand. All services have bounded logs and restart policies. Local persistence does not cover host loss; off-host backup and restore are L06 work before regular personal use.
 
@@ -126,7 +129,7 @@ python3 scripts/smoke.py
 
 `scripts/check` uses the check profile in `compose.check.yaml`, a unique Compose project, and the development build stages. It runs Ruff format/lint, mypy, pytest, Prettier, ESLint, Vitest, TypeScript, and Vite. It also verifies that the committed OpenAPI snapshot and generated TypeScript types match the backend. Unit tests use temporary SQLite files.
 
-`scripts/smoke.py` creates a different unique project, random edge port, and disposable data volume, and runs in local mode with the fake generator. It builds the runtime images, checks the frontend and API through nginx, requests a lesson and waits for the worker to prepare it, reads it back, confirms that a request with a non-local `Host` gets 403, verifies that internal service ports are not published, and checks WAL mode and the worker heartbeat. It then writes a test sentinel, recreates the API and worker to verify durability, and recreates the HTTP upstreams to check nginx recovery. Cleanup runs on success or failure. It never addresses the normal `ataraxia` project's volume.
+`scripts/smoke.py` creates a different unique project, random edge port, and disposable data volume, and runs in local mode with the fake generator. It builds the runtime images, checks the frontend and API through nginx, requests a lesson and waits for the worker to prepare it, reads it back, asks a question about a passage and waits for the answer, confirms that a request with a non-local `Host` gets 403, verifies that internal service ports are not published, and checks WAL mode and the worker heartbeat. It then writes a test sentinel, recreates the API and worker to verify durability, and recreates the HTTP upstreams to check nginx recovery. Cleanup runs on success or failure. It never addresses the normal `ataraxia` project's volume.
 
 Use `python3 scripts/smoke.py --dev` to run the same checks with the development override and verify that nginx serves Vite's client and source modules and keeps Vite's WebSocket open while idle (Vite reloads the page whenever that socket drops). CI checks the compiled runtime; run this variant when changing the development setup.
 

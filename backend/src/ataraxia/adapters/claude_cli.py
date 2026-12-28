@@ -108,12 +108,14 @@ def _elapsed_ms(started: float) -> int:
 
 @dataclass(frozen=True)
 class ClaudeCliConfig:
-    """Where the CLI is and how it authenticates. `oauth_token` overrides the login."""
+    """Where the CLI is, what it runs, and how it authenticates. Without an `effort` the
+    CLI uses the model's own default; `oauth_token` overrides the login."""
 
     executable: str
     model: str
     timeout_seconds: float
     home: str
+    effort: str | None = None
     config_dir: str | None = None
     oauth_token: str | None = field(default=None, repr=False)
 
@@ -181,6 +183,7 @@ def command(config: ClaudeCliConfig, system_prompt: str, schema: JsonSchema) -> 
         "3",
         "--model",
         config.model,
+        *(() if config.effort is None else ("--effort", config.effort)),
         "--system-prompt",
         system_prompt,
         "--output-format",

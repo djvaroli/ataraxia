@@ -141,6 +141,128 @@
         "title": "Allowance",
         "type": "object"
       },
+      "AnswerCall": {
+        "additionalProperties": false,
+        "description": "Kept when the note is deleted, so the IDs may name nothing.",
+        "properties": {
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "local_date": {
+            "format": "date",
+            "title": "Local Date",
+            "type": "string"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "note_id": {
+            "title": "Note Id",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "note_id",
+          "message_id",
+          "local_date",
+          "started_at",
+          "finished_at",
+          "outcome",
+          "model",
+          "duration_ms",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd"
+        ],
+        "title": "AnswerCall",
+        "type": "object"
+      },
       "ClientConfig": {
         "additionalProperties": false,
         "properties": {
@@ -346,6 +468,13 @@
         "additionalProperties": false,
         "description": "Everything durable, for analysis and backup. `schema_version` is the database's.",
         "properties": {
+          "answer_calls": {
+            "items": {
+              "$ref": "#/components/schemas/AnswerCall"
+            },
+            "title": "Answer Calls",
+            "type": "array"
+          },
           "calls": {
             "items": {
               "$ref": "#/components/schemas/GenerationCall"
@@ -424,7 +553,8 @@
           "calls",
           "events",
           "reading_sessions",
-          "notes"
+          "notes",
+          "answer_calls"
         ],
         "title": "ExportDocument",
         "type": "object"
@@ -965,6 +1095,12 @@
         "additionalProperties": false,
         "description": "A message sent together with its new note, so it brings its own ID.",
         "properties": {
+          "ask": {
+            "default": false,
+            "description": "Send the message to Claude as a question.",
+            "title": "Ask",
+            "type": "boolean"
+          },
           "id": {
             "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
             "title": "Id",
@@ -1963,8 +2099,33 @@
             "title": "Subject",
             "type": "string"
           },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the first answer; null without one.",
+            "title": "Title"
+          },
+          "unread_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the latest answer or failure not opened yet arrived. Send it back to clear the mark.",
+            "title": "Unread At"
+          },
           "updated_at": {
-            "description": "When a message was last added or changed.",
+            "description": "When something was last written, changed, answered, or failed.",
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
@@ -1973,9 +2134,11 @@
         "required": [
           "id",
           "lesson_id",
+          "title",
           "passage",
           "created_at",
           "updated_at",
+          "unread_at",
           "local_date",
           "messages",
           "lesson_title",
@@ -2022,6 +2185,12 @@
       "MessageUpdate": {
         "additionalProperties": false,
         "properties": {
+          "ask": {
+            "default": false,
+            "description": "Send the message to Claude as a question.",
+            "title": "Ask",
+            "type": "boolean"
+          },
           "text": {
             "maxLength": 10000,
             "minLength": 1,
@@ -2075,8 +2244,33 @@
             ],
             "description": "Null for a note about the lesson as a whole."
           },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the first answer; null without one.",
+            "title": "Title"
+          },
+          "unread_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the latest answer or failure not opened yet arrived. Send it back to clear the mark.",
+            "title": "Unread At"
+          },
           "updated_at": {
-            "description": "When a message was last added or changed.",
+            "description": "When something was last written, changed, answered, or failed.",
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
@@ -2085,9 +2279,11 @@
         "required": [
           "id",
           "lesson_id",
+          "title",
           "passage",
           "created_at",
           "updated_at",
+          "unread_at",
           "local_date",
           "messages"
         ],
@@ -2118,6 +2314,17 @@
             "title": "Id",
             "type": "string"
           },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoteQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a plain message."
+          },
           "text": {
             "title": "Text",
             "type": "string"
@@ -2127,7 +2334,8 @@
           "id",
           "text",
           "created_at",
-          "edited_at"
+          "edited_at",
+          "question"
         ],
         "title": "NoteMessage",
         "type": "object"
@@ -2161,6 +2369,168 @@
         "title": "NotePage",
         "type": "object"
       },
+      "NoteQuestion": {
+        "additionalProperties": false,
+        "description": "How far Claude is with a message that asks it something, and the answer.",
+        "properties": {
+          "answer_markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Markdown"
+          },
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "claude_auth",
+                  "claude_usage_limit",
+                  "claude_timeout",
+                  "invalid_output",
+                  "claude_error",
+                  "daily_limit",
+                  "interrupted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plain-language explanation of a failure.",
+            "title": "Error Message"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a queued question will next be tried, e.g. after a usage limit.",
+            "title": "Next Attempt At"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "queued_at": {
+            "description": "When it was asked or last retried.",
+            "format": "date-time",
+            "title": "Queued At",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "answered",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Claude's short name for what was asked.",
+            "title": "Title"
+          },
+          "unread": {
+            "description": "The answer, or failure, has not been opened yet.",
+            "title": "Unread",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status",
+          "answer_markdown",
+          "title",
+          "unread",
+          "attempts",
+          "error_code",
+          "error_message",
+          "queued_at",
+          "next_attempt_at",
+          "started_at",
+          "finished_at",
+          "model",
+          "prompt_version"
+        ],
+        "title": "NoteQuestion",
+        "type": "object"
+      },
       "NoteUpdate": {
         "additionalProperties": false,
         "description": "A passage, a message, or both. Without a passage the note is about the lesson.",
@@ -2187,6 +2557,31 @@
           }
         },
         "title": "NoteUpdate",
+        "type": "object"
+      },
+      "NotesStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "unread": {
+            "description": "Notes with an answer or failure not opened yet.",
+            "title": "Unread",
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "Questions Claude has not answered yet.",
+            "title": "Waiting",
+            "type": "integer"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/WorkerStatus"
+          }
+        },
+        "required": [
+          "unread",
+          "waiting",
+          "worker"
+        ],
+        "title": "NotesStatus",
         "type": "object"
       },
       "Passage": {
@@ -2559,6 +2954,22 @@
           "saved"
         ],
         "title": "SavedUpdate",
+        "type": "object"
+      },
+      "SeenUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "through": {
+            "description": "The note's `unread_at` as it was loaded.",
+            "format": "date-time",
+            "title": "Through",
+            "type": "string"
+          }
+        },
+        "required": [
+          "through"
+        ],
+        "title": "SeenUpdate",
         "type": "object"
       },
       "SubjectInfo": {
@@ -3962,7 +4373,7 @@
     },
     "/api/v1/lessons/{lesson_id}/notes/{note_id}": {
       "put": {
-        "description": "Store a note; sending it again changes nothing but its message's text. 409 when\nthe note or message ID is already used elsewhere.",
+        "description": "Store a note; sending it again changes nothing but a plain message's text. 409\nwhen the note or message ID is already used elsewhere, or as for a message.",
         "operationId": "put_note_api_v1_lessons__lesson_id__notes__note_id__put",
         "parameters": [
           {
@@ -4529,7 +4940,8 @@
                 {
                   "enum": [
                     "highlight",
-                    "note"
+                    "note",
+                    "question"
                   ],
                   "type": "string"
                 },
@@ -4538,6 +4950,16 @@
                 }
               ],
               "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unread",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unread",
+              "type": "boolean"
             }
           },
           {
@@ -4664,6 +5086,59 @@
           }
         ],
         "summary": "List Notes"
+      }
+    },
+    "/api/v1/notes/status": {
+      "get": {
+        "operationId": "get_notes_status_api_v1_notes_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotesStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Notes Status"
       }
     },
     "/api/v1/notes/{note_id}": {
@@ -4809,7 +5284,7 @@
         "summary": "Delete Message"
       },
       "put": {
-        "description": "Add a message, or change the text of one the note already has.",
+        "description": "Add a message or a question, or change the text of a plain message. 409 when a\nquestion would change, or while Claude has not answered the note's last question.\nA question over the daily limit is stored as failed.",
         "operationId": "put_message_api_v1_notes__note_id__messages__message_id__put",
         "parameters": [
           {
@@ -4911,6 +5386,198 @@
           }
         ],
         "summary": "Put Message"
+      }
+    },
+    "/api/v1/notes/{note_id}/messages/{message_id}/retry": {
+      "post": {
+        "description": "Ask a question that failed again.",
+        "operationId": "retry_question_api_v1_notes__note_id__messages__message_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Note"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Retry Question"
+      }
+    },
+    "/api/v1/notes/{note_id}/seen": {
+      "put": {
+        "description": "Clear the unread mark, except for an answer that arrived after `through`.",
+        "operationId": "mark_note_seen_api_v1_notes__note_id__seen_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+              "title": "Note Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeenUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Note"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Note Seen"
       }
     },
     "/api/v1/progress": {

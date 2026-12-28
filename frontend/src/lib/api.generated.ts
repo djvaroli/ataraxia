@@ -256,8 +256,8 @@ export interface paths {
         get?: never;
         /**
          * Put Note
-         * @description Store a note; sending it again changes nothing but its message's text. 409 when
-         *     the note or message ID is already used elsewhere.
+         * @description Store a note; sending it again changes nothing but a plain message's text. 409
+         *     when the note or message ID is already used elsewhere, or as for a message.
          */
         put: operations["put_note_api_v1_lessons__lesson_id__notes__note_id__put"];
         post?: never;
@@ -373,6 +373,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notes/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Notes Status */
+        get: operations["get_notes_status_api_v1_notes_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notes/{note_id}": {
         parameters: {
             query?: never;
@@ -403,7 +420,9 @@ export interface paths {
         get?: never;
         /**
          * Put Message
-         * @description Add a message, or change the text of one the note already has.
+         * @description Add a message or a question, or change the text of a plain message. 409 when a
+         *     question would change, or while Claude has not answered the note's last question.
+         *     A question over the daily limit is stored as failed.
          */
         put: operations["put_message_api_v1_notes__note_id__messages__message_id__put"];
         post?: never;
@@ -413,6 +432,46 @@ export interface paths {
          *     is without its last message. A message already deleted is not an error.
          */
         delete: operations["delete_message_api_v1_notes__note_id__messages__message_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notes/{note_id}/messages/{message_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Question
+         * @description Ask a question that failed again.
+         */
+        post: operations["retry_question_api_v1_notes__note_id__messages__message_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notes/{note_id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark Note Seen
+         * @description Clear the unread mark, except for an answer that arrived after `through`.
+         */
+        put: operations["mark_note_seen_api_v1_notes__note_id__seen_put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -524,6 +583,42 @@ export interface components {
             /** Waiting Limit */
             waiting_limit: number;
         };
+        /**
+         * AnswerCall
+         * @description Kept when the note is deleted, so the IDs may name nothing.
+         */
+        AnswerCall: {
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Duration Ms */
+            duration_ms: number | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: string;
+            /** Input Tokens */
+            input_tokens: number | null;
+            /**
+             * Local Date
+             * Format: date
+             */
+            local_date: string;
+            /** Message Id */
+            message_id: string;
+            /** Model */
+            model: string | null;
+            /** Note Id */
+            note_id: string;
+            /** Outcome */
+            outcome: string | null;
+            /** Output Tokens */
+            output_tokens: number | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
         /** ClientConfig */
         ClientConfig: {
             /**
@@ -606,6 +701,8 @@ export interface components {
          * @description Everything durable, for analysis and backup. `schema_version` is the database's.
          */
         ExportDocument: {
+            /** Answer Calls */
+            answer_calls: components["schemas"]["AnswerCall"][];
             /** Calls */
             calls: components["schemas"]["GenerationCall"][];
             /** Events */
@@ -812,6 +909,12 @@ export interface components {
          * @description A message sent together with its new note, so it brings its own ID.
          */
         FirstMessage: {
+            /**
+             * Ask
+             * @description Send the message to Claude as a question.
+             * @default false
+             */
+            ask: boolean;
             /** Id */
             id: string;
             /** Text */
@@ -1145,9 +1248,19 @@ export interface components {
              */
             subject: "art" | "history" | "film" | "words" | "geography" | "science" | "math" | "computing" | "philosophy" | "literature" | "music";
             /**
+             * Title
+             * @description From the first answer; null without one.
+             */
+            title: string | null;
+            /**
+             * Unread At
+             * @description When the latest answer or failure not opened yet arrived. Send it back to clear the mark.
+             */
+            unread_at: string | null;
+            /**
              * Updated At
              * Format: date-time
-             * @description When a message was last added or changed.
+             * @description When something was last written, changed, answered, or failed.
              */
             updated_at: string;
         };
@@ -1166,6 +1279,12 @@ export interface components {
         };
         /** MessageUpdate */
         MessageUpdate: {
+            /**
+             * Ask
+             * @description Send the message to Claude as a question.
+             * @default false
+             */
+            ask: boolean;
             /** Text */
             text: string;
         };
@@ -1193,9 +1312,19 @@ export interface components {
             /** @description Null for a note about the lesson as a whole. */
             passage: components["schemas"]["Passage"] | null;
             /**
+             * Title
+             * @description From the first answer; null without one.
+             */
+            title: string | null;
+            /**
+             * Unread At
+             * @description When the latest answer or failure not opened yet arrived. Send it back to clear the mark.
+             */
+            unread_at: string | null;
+            /**
              * Updated At
              * Format: date-time
-             * @description When a message was last added or changed.
+             * @description When something was last written, changed, answered, or failed.
              */
             updated_at: string;
         };
@@ -1210,6 +1339,8 @@ export interface components {
             edited_at: string | null;
             /** Id */
             id: string;
+            /** @description Null for a plain message. */
+            question: components["schemas"]["NoteQuestion"] | null;
             /** Text */
             text: string;
         };
@@ -1221,12 +1352,77 @@ export interface components {
             next_cursor: string | null;
         };
         /**
+         * NoteQuestion
+         * @description How far Claude is with a message that asks it something, and the answer.
+         */
+        NoteQuestion: {
+            /** Answer Markdown */
+            answer_markdown: string | null;
+            /** Attempts */
+            attempts: number;
+            /** Error Code */
+            error_code: ("claude_auth" | "claude_usage_limit" | "claude_timeout" | "invalid_output" | "claude_error" | "daily_limit" | "interrupted") | null;
+            /**
+             * Error Message
+             * @description Plain-language explanation of a failure.
+             */
+            error_message: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Model */
+            model: string | null;
+            /**
+             * Next Attempt At
+             * @description When a queued question will next be tried, e.g. after a usage limit.
+             */
+            next_attempt_at: string | null;
+            /** Prompt Version */
+            prompt_version: string | null;
+            /**
+             * Queued At
+             * Format: date-time
+             * @description When it was asked or last retried.
+             */
+            queued_at: string;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "answered" | "failed";
+            /**
+             * Title
+             * @description Claude's short name for what was asked.
+             */
+            title: string | null;
+            /**
+             * Unread
+             * @description The answer, or failure, has not been opened yet.
+             */
+            unread: boolean;
+        };
+        /**
          * NoteUpdate
          * @description A passage, a message, or both. Without a passage the note is about the lesson.
          */
         NoteUpdate: {
             message?: components["schemas"]["FirstMessage"] | null;
             passage?: components["schemas"]["Passage"] | null;
+        };
+        /** NotesStatus */
+        NotesStatus: {
+            /**
+             * Unread
+             * @description Notes with an answer or failure not opened yet.
+             */
+            unread: number;
+            /**
+             * Waiting
+             * @description Questions Claude has not answered yet.
+             */
+            waiting: number;
+            worker: components["schemas"]["WorkerStatus"];
         };
         /**
          * Passage
@@ -1371,6 +1567,15 @@ export interface components {
         SavedUpdate: {
             /** Saved */
             saved: boolean;
+        };
+        /** SeenUpdate */
+        SeenUpdate: {
+            /**
+             * Through
+             * Format: date-time
+             * @description The note's `unread_at` as it was loaded.
+             */
+            through: string;
         };
         /** SubjectInfo */
         SubjectInfo: {
@@ -2698,7 +2903,8 @@ export interface operations {
     list_notes_api_v1_notes_get: {
         parameters: {
             query?: {
-                kind?: ("highlight" | "note") | null;
+                kind?: ("highlight" | "note" | "question") | null;
+                unread?: boolean;
                 subject?: ("art" | "history" | "film" | "words" | "geography" | "science" | "math" | "computing" | "philosophy" | "literature" | "music") | null;
                 q?: string | null;
                 cursor?: string | null;
@@ -2717,6 +2923,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotePage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_notes_status_api_v1_notes_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotesStatus"];
                 };
             };
             /** @description Unauthorized */
@@ -2899,6 +3152,145 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    retry_question_api_v1_notes__note_id__messages__message_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mark_note_seen_api_v1_notes__note_id__seen_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeenUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
