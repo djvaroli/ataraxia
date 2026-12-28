@@ -11,9 +11,9 @@ The app runs in Docker on one machine, uses the owner's Claude subscription thro
 the Claude Code CLI, and is reached from a phone over a private network with Firebase
 sign-in. It is an independent project, entirely separate from Osmy.
 
-Status, 25 November 2026: the lesson loop, reader, Library, Progress, activity record,
-and Claude worker (L01–L05) run locally. Phone access on a VM (L06) is next. See the
-[roadmap](docs/roadmap.md).
+Status, 27 December 2026: daily lessons, the reader, Library, Progress, and the activity
+record (L01–L05) and notes with questions to Claude (N01–N04) run locally. A daily
+backup is next, then editing lessons. See the [roadmap](docs/roadmap.md).
 Contributors and coding agents follow [AGENTS.md](AGENTS.md) and the
 [agent delivery loop](docs/agent-workflow.md).
 
