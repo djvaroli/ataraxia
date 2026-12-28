@@ -57,12 +57,17 @@ Finding the passage again:
 
 1. The quote is still at `start` with the same surroundings: done. This is every note
    on a lesson that has not changed.
-2. Otherwise pick the paragraph most like the stored one, and look for the quote
-   everywhere. Prefer an occurrence in that paragraph, then the one with the most
-   matching surroundings, then the nearest. Outside that paragraph a short quote
-   counts only when its surroundings match too, so "the" never jumps to a random "the".
-3. The words are gone: the note stays beside that paragraph (or, failing that, the
-   same paragraph number) and shows the original passage.
+2. Otherwise look for the quote everywhere, also across a paragraph break. Each
+   character around it that is as stored speaks for an occurrence; so does being in the
+   paragraph most like the stored one, as much as twelve characters, if the stored one
+   had the quote once. The occurrence with the most of this wins, then the nearest. So a
+   note goes with its sentence when a paragraph is split or the sentence moves. A quote
+   under 20 characters needs at least those twelve, and is never found inside another
+   word, a number, or a formula: "the" does not jump to a random "the", nor "art" into
+   "heart". A table often has the same in several short cells, so of those only the one
+   with the stored paragraph number counts as the stored one.
+3. The words are gone: the note stays beside the paragraph most like the stored one (or,
+   failing that, the same paragraph number) and shows the original passage.
 
 The server stores these fields and gives the passage to Claude; only the reader
 interprets positions.

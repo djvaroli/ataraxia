@@ -1,17 +1,12 @@
 /** Splitting lesson Markdown so illustrations can sit between sections. */
+import { markdownLines } from './fences';
 
 /** Split at level-2 headings, ignoring lines inside fenced code. */
 export function splitSections(markdown: string): string[] {
   const sections: string[] = [];
   let current: string[] = [];
-  let fence: string | null = null;
-  for (const line of markdown.split('\n')) {
-    const fenceMatch = /^\s*(```|~~~)/.exec(line);
-    if (fenceMatch) {
-      if (fence === null) fence = fenceMatch[1];
-      else if (fence === fenceMatch[1]) fence = null;
-    }
-    if (fence === null && /^##\s/.test(line) && current.join('').trim()) {
+  for (const { line, code } of markdownLines(markdown)) {
+    if (!code && /^##\s/.test(line) && current.join('').trim()) {
       sections.push(current.join('\n'));
       current = [];
     }

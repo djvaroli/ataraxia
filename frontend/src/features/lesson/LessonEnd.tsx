@@ -2,9 +2,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { Icon } from '../../components/Icon';
+import { MarkedText } from '../../components/Mark';
 import ui from '../../components/ui.module.css';
-import type { FurtherItem, Lesson, Rating } from '../../lib/api';
+import type { FurtherItem, GlossaryEntry, Lesson, Rating } from '../../lib/api';
 import { wikipediaSearchUrl } from '../../lib/links';
+import type { PartMarks, TextMark } from '../../lib/marks';
+import { blockStarts } from '../../lib/readingText';
 import { GoDeeperSheet, type FollowUpChoice } from './GoDeeperSheet';
 import styles from './lesson.module.css';
 import { useLessonState } from './useLessonState';
@@ -19,7 +22,12 @@ const KIND_LABEL: Record<FurtherItem['kind'], string> = {
   other: 'Other',
 };
 
-export function LessonEnd({ lesson }: { lesson: Lesson }) {
+interface LessonEndProps {
+  lesson: Lesson;
+  marks: PartMarks;
+}
+
+export function LessonEnd({ lesson, marks }: LessonEndProps) {
   const change = useLessonState(lesson.id);
   const [choice, setChoice] = useState<FollowUpChoice | null>(null);
   const { state } = lesson;
@@ -41,11 +49,7 @@ export function LessonEnd({ lesson }: { lesson: Lesson }) {
         <h2 id="remember-title" className={ui.sectionTitle}>
           What to remember
         </h2>
-        <ol className={styles.remember}>
-          {lesson.key_ideas.map((idea) => (
-            <li key={idea}>{idea}</li>
-          ))}
-        </ol>
+        <KeyIdeas ideas={lesson.key_ideas} marks={marks.ideas} />
       </section>
 
       {lesson.glossary.length > 0 && (
@@ -53,14 +57,7 @@ export function LessonEnd({ lesson }: { lesson: Lesson }) {
           <h2 id="glossary-title" className={ui.sectionTitle}>
             Glossary
           </h2>
-          <dl className={styles.glossary}>
-            {lesson.glossary.map((entry) => (
-              <div key={entry.term}>
-                <dt>{entry.term}</dt>
-                <dd>{entry.definition}</dd>
-              </div>
-            ))}
-          </dl>
+          <Glossary entries={lesson.glossary} marks={marks.glossary} />
         </section>
       )}
 
@@ -206,5 +203,54 @@ export function LessonEnd({ lesson }: { lesson: Lesson }) {
         onClose={() => setChoice(null)}
       />
     </footer>
+  );
+}
+
+export function KeyIdeas({
+  ideas,
+  marks = [],
+}: {
+  ideas: string[];
+  marks?: readonly TextMark[];
+}) {
+  const starts = blockStarts(ideas);
+  return (
+    <ol className={styles.remember} data-part="ideas">
+      {ideas.map((idea, index) => (
+        <li key={idea}>
+          <MarkedText text={idea} start={starts[index]} marks={marks} />
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function Glossary({
+  entries,
+  marks = [],
+}: {
+  entries: GlossaryEntry[];
+  marks?: readonly TextMark[];
+}) {
+  const starts = blockStarts(
+    entries.flatMap(({ term, definition }) => [term, definition]),
+  );
+  return (
+    <dl className={styles.glossary} data-part="glossary">
+      {entries.map(({ term, definition }, index) => (
+        <div key={term}>
+          <dt>
+            <MarkedText text={term} start={starts[2 * index]} marks={marks} />
+          </dt>
+          <dd>
+            <MarkedText
+              text={definition}
+              start={starts[2 * index + 1]}
+              marks={marks}
+            />
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
