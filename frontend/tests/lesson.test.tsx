@@ -209,6 +209,19 @@ describe('Lesson reader', () => {
     ).toBeVisible();
   });
 
+  test('starts at its top, also when it was read before', async () => {
+    const { user } = await openLesson('l-harmonic');
+    // On a reload the browser returns to where the reader was.
+    expect(window.scrollTo).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Library' }));
+    const link = await screen.findByRole('link', { name: /ever-smaller/ });
+    vi.mocked(window.scrollTo).mockClear();
+    await user.click(link);
+    await screen.findByRole('button', { name: 'More' });
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+  });
+
   test('says when a lesson does not exist', async () => {
     renderApp({ path: '/lessons/nope' });
     expect(await screen.findByText('This lesson doesn’t exist.')).toBeVisible();

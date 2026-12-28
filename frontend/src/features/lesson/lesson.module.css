@@ -1,4 +1,5 @@
 .page {
+  position: relative;
   min-height: 100svh;
   padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px));
   animation: enter var(--medium) var(--ease);
@@ -84,6 +85,35 @@
 
 .menuItem:hover {
   background: var(--paper-deep);
+}
+
+/* Room for the notes: below the lesson for the sheet, and beside it for the column. */
+
+.page[data-notes] {
+  padding-bottom: calc(var(--notes-sheet) + 4rem);
+}
+
+@media (min-width: 64rem) {
+  .page[data-notes] {
+    padding-bottom: 4rem;
+  }
+
+  .topInner,
+  .article {
+    position: relative;
+    left: 0;
+    transition: left var(--medium) var(--ease);
+  }
+
+  /* Only as far as the column reaches into the text. */
+  .page[data-notes] :is(.topInner, .article) {
+    left: min(
+      0px,
+      calc(
+        50vw - var(--notes-column) - var(--measure) / 2 - var(--gutter) - 0.5rem
+      )
+    );
+  }
 }
 
 /* The article */

@@ -2,6 +2,7 @@
  * Marks on passages of a lesson: which text belongs to which notes, and a rehype plugin
  * that wraps it in `<mark>` before React renders it.
  */
+import type { Place } from './passages';
 import {
   BLOCK_TAGS,
   CELL_TAGS,
@@ -20,6 +21,27 @@ export interface TextMark extends Span {
 
 /** The marks in each part of a lesson, in the part's own positions. */
 export type PartMarks = Partial<Record<string, readonly TextMark[]>>;
+
+/** The marks for the places of notes in the reading text whose `parts` are given. */
+export function partMarks(
+  places: ReadonlyMap<string, Place>,
+  parts: Record<string, Span>,
+): PartMarks {
+  const marksIn = (part: Span) =>
+    [...places]
+      .filter(([, { start, end }]) => start < part.end && end > part.start)
+      .map(([note, { start, end, lost }]) => ({
+        // A passage that goes on in the next part keeps its end beyond this one, so
+        // that it ends once.
+        note,
+        start: start - part.start,
+        end: end - part.start,
+        lost,
+      }));
+  return Object.fromEntries(
+    Object.entries(parts).map(([name, part]) => [name, marksIn(part)]),
+  );
+}
 
 export interface Segment extends Span {
   /** The notes it belongs to, the shortest passage first; empty for plain text. */

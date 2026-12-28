@@ -1,5 +1,4 @@
 /** The end matter: what to remember, glossary, further, go deeper, thread, and the reader's marks. */
-import { useState } from 'react';
 import { Link } from 'react-router';
 import { Icon } from '../../components/Icon';
 import { MarkedText } from '../../components/Mark';
@@ -8,7 +7,7 @@ import type { FurtherItem, GlossaryEntry, Lesson, Rating } from '../../lib/api';
 import { wikipediaSearchUrl } from '../../lib/links';
 import type { PartMarks, TextMark } from '../../lib/marks';
 import { blockStarts } from '../../lib/readingText';
-import { GoDeeperSheet, type FollowUpChoice } from './GoDeeperSheet';
+import type { FollowUpChoice } from './GoDeeperSheet';
 import styles from './lesson.module.css';
 import { useLessonState } from './useLessonState';
 
@@ -25,11 +24,18 @@ const KIND_LABEL: Record<FurtherItem['kind'], string> = {
 interface LessonEndProps {
   lesson: Lesson;
   marks: PartMarks;
+  /** Write a note on the lesson as a whole. */
+  onNote: () => void;
+  onGoDeeper: (choice: FollowUpChoice) => void;
 }
 
-export function LessonEnd({ lesson, marks }: LessonEndProps) {
+export function LessonEnd({
+  lesson,
+  marks,
+  onNote,
+  onGoDeeper,
+}: LessonEndProps) {
   const change = useLessonState(lesson.id);
-  const [choice, setChoice] = useState<FollowUpChoice | null>(null);
   const { state } = lesson;
   const finished = state.finished_at !== null;
 
@@ -118,6 +124,10 @@ export function LessonEnd({ lesson, marks }: LessonEndProps) {
             <Icon name={state.saved ? 'bookmarked' : 'bookmark'} size={18} />
             {state.saved ? 'Saved' : 'Save'}
           </button>
+          <button type="button" className={ui.quiet} onClick={onNote}>
+            <Icon name="note" size={18} />
+            Add a note
+          </button>
         </div>
         <div className={styles.rating} role="group" aria-label="Rating">
           <button
@@ -155,7 +165,7 @@ export function LessonEnd({ lesson, marks }: LessonEndProps) {
               <button
                 type="button"
                 className={styles.direction}
-                onClick={() => setChoice({ kind: 'direction', index })}
+                onClick={() => onGoDeeper({ kind: 'direction', index })}
               >
                 <span className={styles.directionTitle}>{direction.title}</span>
                 <span className={styles.directionText}>
@@ -168,7 +178,7 @@ export function LessonEnd({ lesson, marks }: LessonEndProps) {
         <button
           type="button"
           className={ui.quiet}
-          onClick={() => setChoice({ kind: 'question' })}
+          onClick={() => onGoDeeper({ kind: 'question' })}
         >
           Ask your own question
           <Icon name="arrow" size={18} />
@@ -196,12 +206,6 @@ export function LessonEnd({ lesson, marks }: LessonEndProps) {
           </ol>
         </nav>
       )}
-
-      <GoDeeperSheet
-        lesson={lesson}
-        choice={choice}
-        onClose={() => setChoice(null)}
-      />
     </footer>
   );
 }

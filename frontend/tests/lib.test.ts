@@ -14,7 +14,7 @@ import {
 } from '../src/lib/links';
 import { splitSections } from '../src/lib/sections';
 import { smarten } from '../src/lib/typography';
-import { newSessionId } from '../src/features/lesson/useReading';
+import { newId } from '../src/lib/ids';
 
 describe('formatting', () => {
   test('dates read like an almanac', () => {
@@ -113,7 +113,7 @@ describe('jobs', () => {
 });
 
 test('session IDs are UUIDs the API accepts', () => {
-  expect(newSessionId()).toMatch(/^[0-9a-f-]{36}$/);
+  expect(newId()).toMatch(/^[0-9a-f-]{36}$/);
 });
 
 describe('Today polling interval', () => {

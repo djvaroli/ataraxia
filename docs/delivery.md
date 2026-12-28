@@ -123,7 +123,7 @@ same lessons and events. See [deployment](deployment.md).
 - Answers are inert: no HTML, links, or images. Marks change nothing about reading
   time or progress.
 - Works at 360 px wide and beside the text on a wide screen, in both themes, with a
-  keyboard. Screenshots are part of the PR.
+  keyboard. The demo has notes, and `frontend/scripts/screenshots.sh` shows them.
 
 ### N04 Finding notes again
 

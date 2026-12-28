@@ -48,6 +48,9 @@
   --medium: 220ms;
 
   --nav-height: 3.5rem;
+  /* The notes in the reader: over a small screen, and beside the text on a wide one. */
+  --notes-sheet: min(60svh, 34rem);
+  --notes-column: 24rem;
 }
 
 @media (min-width: 40rem) {

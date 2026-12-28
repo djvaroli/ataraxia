@@ -6,27 +6,10 @@
  */
 import { type RefObject, useEffect, useState } from 'react';
 import { ApiError, type ReadingReport } from '../../lib/api';
+import { newId } from '../../lib/ids';
 
 export const REPORT_INTERVAL_MS = 30_000;
 const MAX_SECONDS = 14_400;
-
-/** A random UUID; `randomUUID` needs a secure context, `getRandomValues` does not. */
-export function newSessionId(): string {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0'));
-  return [
-    hex.slice(0, 4),
-    hex.slice(4, 6),
-    hex.slice(6, 8),
-    hex.slice(8, 10),
-    hex.slice(10),
-  ]
-    .map((group) => group.join(''))
-    .join('-');
-}
 
 /** The fraction (0–1) of `element` that has passed the bottom of the viewport. */
 export function readFraction(element: HTMLElement | null): number {
@@ -71,7 +54,7 @@ export function useReadingReports(
   send: (report: ReadingReport) => Promise<void>,
 ): void {
   useEffect(() => {
-    let sessionId = newSessionId();
+    let sessionId = newId();
     let seconds = 0;
     let visibleSince: number | null =
       document.visibilityState === 'visible' ? Date.now() : null;
@@ -95,7 +78,7 @@ export function useReadingReports(
         // 409: this ID is already used for another lesson. Start a new session
         // and send the totals again with the next report.
         if (error instanceof ApiError && error.status === 409) {
-          sessionId = newSessionId();
+          sessionId = newId();
           last = { seconds: 0, scroll: 0 };
         }
         // Otherwise a lost report costs at most one interval; the next repeats the totals.

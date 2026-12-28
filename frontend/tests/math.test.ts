@@ -1,5 +1,6 @@
+import katex, { type KatexOptions } from 'katex';
 import { describe, expect, test } from 'vitest';
-import { prepareMath } from '../src/lib/math';
+import { KATEX_OPTIONS, prepareMath } from '../src/lib/math';
 
 describe('prepareMath', () => {
   test.each([
@@ -43,5 +44,58 @@ describe('prepareMath', () => {
     '',
   ])('leaves everything else alone: %j', (markdown) => {
     expect(prepareMath(markdown)).toBe(markdown);
+  });
+});
+
+describe('a formula', () => {
+  /** What is displayed of it, without the copy of its source. */
+  const shown = (tex: string, options?: KatexOptions) => {
+    const page = document.createElement('div');
+    page.innerHTML = katex.renderToString(tex, {
+      ...KATEX_OPTIONS,
+      ...options,
+    });
+    return page
+      .querySelector('.katex-html')
+      ?.textContent.replace(/\u200b/g, '');
+  };
+
+  test('is typeset', () => {
+    expect(shown('\\frac{a}{b}')).toMatch(/ba/);
+  });
+
+  // KaTeX does these with a definition of its own.
+  test.each([
+    ['E=mc^2 \\tag{1}', /c2\s*\(1\)$/],
+    ['E=mc^2 \\tag*{A $x$}', /c2\s*A\s*x$/],
+    [
+      '\\begin{aligned}a&=b\\tag{3}\\\\c&=d\\tag{4}\\end{aligned}',
+      /b\s*\(3\).*d\s*\(4\)$/,
+    ],
+    ['\\begin{align}a&=b\\notag\\\\c&=d\\nonumber\\end{align}', /=b[^a-z]*=d$/],
+    ['\\begin{align}a&=b\\\\\\notag c&=d\\end{align}', /=b[^a-z]*=d$/],
+  ])('has the number that Claude gives it, or none: %s', (tex, end) => {
+    expect(shown(tex, { displayMode: true })).toMatch(end);
+  });
+
+  // A few definitions that use each other make a short formula take minutes.
+  test.each([
+    '\\def\\a{xy}',
+    '\\gdef\\a{xy}',
+    '\\edef\\a{xy}',
+    '\\xdef\\a{xy}',
+    '\\global\\def\\a{xy}',
+    '\\newcommand{\\a}{xy}',
+    '\\renewcommand{\\a}{xy}',
+    '\\providecommand{\\a}{xy}',
+    '\\let\\a=x',
+    '\\global\\let\\a=x',
+    '\\futurelet\\a xx',
+  ])('cannot define commands: %s', (definition) => {
+    expect(shown(`${definition}\\a\\a`)).toMatch(/\\a\\a$/);
+  });
+
+  test('cannot define what KaTeX does for itself either', () => {
+    expect(shown('\\gdef\\df@tag{xy}\\df@tag')).toMatch(/\\df@tag$/);
   });
 });

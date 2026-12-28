@@ -3,20 +3,9 @@ import { Fragment, memo, type ReactNode } from 'react';
 import { InertMarkdown } from '../../components/InertMarkdown';
 import { Plate } from '../../components/Plate';
 import type { Illustration } from '../../lib/api';
-import { sameMarks, type PartMarks } from '../../lib/marks';
+import type { PartMarks } from '../../lib/marks';
 import { placements, splitSections } from '../../lib/sections';
 import styles from './lesson.module.css';
-
-/**
- * Memoized: parsing Markdown and typesetting math is the reader's costliest work, so
- * a new note draws only its own section again.
- */
-const Section = memo(
-  InertMarkdown,
-  (previous, next) =>
-    previous.markdown === next.markdown &&
-    sameMarks(previous.marks ?? [], next.marks ?? []),
-);
 
 interface LessonBodyProps {
   markdown: string;
@@ -43,7 +32,7 @@ export const LessonBody = memo(function LessonBody({
           ));
         return (
           <Fragment key={index}>
-            <Section
+            <InertMarkdown
               className={styles.section}
               markdown={section}
               part={part}

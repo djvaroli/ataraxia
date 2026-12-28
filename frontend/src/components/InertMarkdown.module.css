@@ -160,3 +160,8 @@
   overflow-x: auto;
   overflow-y: hidden;
 }
+
+/* Numbers that KaTeX makes up. Claude does not see them, so its text cannot mean them. */
+.prose :global(.katex .eqn-num)::before {
+  content: none;
+}

@@ -4,7 +4,7 @@ import { InertMarkdown } from '../src/components/InertMarkdown';
 import { SAMPLE_LESSONS } from '../src/fake/lessons';
 import { LessonBody } from '../src/features/lesson/LessonBody';
 import { Glossary, KeyIdeas } from '../src/features/lesson/LessonEnd';
-import type { TextMark } from '../src/lib/marks';
+import { partMarks, segments, type TextMark } from '../src/lib/marks';
 import { readPage, selectedSpan, type Span } from '../src/lib/readingText';
 import { splitSections } from '../src/lib/sections';
 
@@ -239,6 +239,35 @@ describe('lesson text', () => {
     for (const { part, words } of phrases) {
       expect(marked(container, part).join(' ')).toBe(words);
     }
+  });
+});
+
+describe('the marks for a lesson', () => {
+  const parts = {
+    one: { start: 0, end: 10 },
+    two: { start: 11, end: 20 },
+    none: { start: 20, end: 20 },
+  };
+
+  test('are given to the parts they are in, in the part’s positions', () => {
+    const places = new Map([
+      ['a', { start: 2, end: 5, lost: false }],
+      ['b', { start: 11, end: 20, lost: true }],
+    ]);
+    expect(partMarks(places, parts)).toEqual({
+      one: [{ note: 'a', start: 2, end: 5, lost: false }],
+      two: [{ note: 'b', start: 0, end: 9, lost: true }],
+      none: [],
+    });
+  });
+
+  test('end once, also when a passage goes on in the next part', () => {
+    const places = new Map([['a', { start: 8, end: 14, lost: false }]]);
+    const { one, two } = partMarks(places, parts);
+    const ends = (marks: readonly TextMark[] = [], end: number) =>
+      segments({ start: 0, end }, marks).flatMap((part) => part.ends);
+    expect(ends(one, 10)).toEqual([]);
+    expect(ends(two, 9)).toEqual(['a']);
   });
 });
 

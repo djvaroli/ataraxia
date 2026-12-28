@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import { createFakeAuth } from '../src/fake/auth';
+import { createDraftStore, EMPTY_DRAFT } from '../src/lib/drafts';
 import { bodies, renderApp } from './render';
 
 describe('Settings', () => {
@@ -104,6 +105,19 @@ describe('Settings', () => {
     expect(
       screen.queryByRole('button', { name: 'Sign out' }),
     ).not.toBeInTheDocument();
+  });
+
+  test('says that signing out discards unsaved notes, and does so', async () => {
+    const drafts = createDraftStore(localStorage);
+    drafts.save('l-vermeer', 'n-1', { ...EMPTY_DRAFT, text: 'Half a thought' });
+    const auth = createFakeAuth({ signedIn: true });
+    const { user } = renderApp({ path: '/settings', auth });
+    expect(
+      await screen.findByText(/^Signing out discards a note/),
+    ).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    await screen.findByRole('button', { name: 'Sign in' });
+    expect(localStorage).toHaveLength(0);
   });
 
   test('signs out in firebase mode', async () => {

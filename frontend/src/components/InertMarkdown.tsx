@@ -4,12 +4,13 @@
  * `trust: false`, so commands such as \href cannot create links either.
  */
 import 'katex/dist/katex.min.css';
+import { memo } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
-import { rehypeMarks, type TextMark } from '../lib/marks';
-import { prepareMath } from '../lib/math';
+import { rehypeMarks, sameMarks, type TextMark } from '../lib/marks';
+import { KATEX_OPTIONS, prepareMath } from '../lib/math';
 import { remarkTypography } from '../lib/typography';
 import styles from './InertMarkdown.module.css';
 import { Mark } from './Mark';
@@ -47,7 +48,6 @@ function idList(value: unknown): string[] {
   return typeof value === 'string' ? value.split(' ') : [];
 }
 
-const katexOptions = { throwOnError: false, strict: 'ignore', trust: false };
 const NO_MARKS: readonly TextMark[] = [];
 
 interface InertMarkdownProps {
@@ -58,7 +58,11 @@ interface InertMarkdownProps {
   marks?: readonly TextMark[];
 }
 
-export function InertMarkdown({
+/**
+ * Memoized: parsing Markdown and typesetting math is the reader's costliest work, so a
+ * new mark draws only its own section again, and typing a note draws none.
+ */
+export const InertMarkdown = memo(function InertMarkdown({
   markdown,
   className = '',
   part,
@@ -73,12 +77,21 @@ export function InertMarkdown({
         remarkPlugins={[remarkGfm, remarkMath, remarkTypography]}
         rehypePlugins={[
           [rehypeMarks, { marks }],
-          [rehypeKatex, katexOptions],
+          [rehypeKatex, KATEX_OPTIONS],
         ]}
         components={components}
       >
         {prepareMath(markdown)}
       </Markdown>
     </div>
+  );
+}, sameText);
+
+function sameText(a: InertMarkdownProps, b: InertMarkdownProps): boolean {
+  return (
+    a.markdown === b.markdown &&
+    a.className === b.className &&
+    a.part === b.part &&
+    sameMarks(a.marks ?? NO_MARKS, b.marks ?? NO_MARKS)
   );
 }

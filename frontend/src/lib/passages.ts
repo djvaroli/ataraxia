@@ -67,6 +67,19 @@ export function findPassage(passage: Passage, reading: Text): Place | null {
   return { start: beside.start, end: beside.end, lost: true };
 }
 
+/** Where each of several passages is, by the ID of its note. */
+export function findPassages(
+  passages: Iterable<readonly [string, Passage | null | undefined]>,
+  reading: Text | null,
+): Map<string, Place> {
+  const places = new Map<string, Place>();
+  for (const [note, passage] of passages) {
+    const place = passage && reading && findPassage(passage, reading);
+    if (place) places.set(note, place);
+  }
+  return places;
+}
+
 /** Whether the words are where they were, with the same text around them. */
 function isUnchanged(
   { quote, prefix, suffix, start }: Passage,

@@ -13,6 +13,10 @@ export const keys = {
   lessonsAll: ['lessons'] as const,
   lesson: (id: string) => ['lesson', id] as const,
   job: (id: string) => ['job', id] as const,
+  /** Everything about notes, which any change to one may touch. */
+  notesAll: ['notes'] as const,
+  lessonNotes: (lessonId: string) => ['notes', 'lesson', lessonId] as const,
+  notesStatus: ['notes', 'status'] as const,
 };
 
 export function useMe() {
@@ -22,6 +26,11 @@ export function useMe() {
     queryFn: ({ signal }) => api.getMe(signal),
     staleTime: 5 * 60_000,
   });
+}
+
+/** The owner's time zone, or undefined, which means the browser's, while it loads. */
+export function useTimeZone(): string | undefined {
+  return useMe().data?.preferences.time_zone;
 }
 
 /** Today, refreshed every few seconds while something is being prepared and the tab is visible. */

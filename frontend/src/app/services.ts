@@ -2,12 +2,14 @@
 import { createContext, useContext } from 'react';
 import type { ApiClient, ClientConfig, FetchLike } from '../lib/api';
 import type { AuthClient, AuthUser } from '../lib/auth';
+import type { DraftStore } from '../lib/drafts';
 
 export interface Services {
   api: ApiClient;
   auth: AuthClient;
   user: AuthUser;
-  /** How often Today refreshes while a lesson is being prepared. */
+  drafts: DraftStore;
+  /** How often to look for a lesson or an answer that is on its way. */
   pollMs: number;
   now: () => Date;
 }

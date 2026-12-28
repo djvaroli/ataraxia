@@ -12,7 +12,9 @@ import { failureReason, isActive, requestBlock } from '../../lib/jobs';
 import styles from './lesson.module.css';
 
 export type FollowUpChoice =
-  { kind: 'direction'; index: number } | { kind: 'question' };
+  | { kind: 'direction'; index: number }
+  /** A question of the owner's, which may be there to start from. */
+  | { kind: 'question'; question?: string };
 
 const QUESTION_MIN = 2;
 const QUESTION_MAX = 500;
@@ -54,7 +56,9 @@ function FollowUpForm({
   const { api } = useServices();
   const client = useQueryClient();
   const today = useToday();
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useState(
+    (choice.kind === 'question' && choice.question) || '',
+  );
   const request = useMutation({
     mutationFn: () =>
       api.requestFollowUp(
@@ -97,7 +101,7 @@ function FollowUpForm({
           <span className={ui.fieldLabel}>Your question</span>
           <textarea
             className={ui.textarea}
-            rows={3}
+            rows={question.length > 120 ? 6 : 3}
             maxLength={QUESTION_MAX}
             autoFocus
             value={question}
