@@ -169,6 +169,5 @@ and `scripts/smoke.py`; neither needs credentials.
 | Firebase project and owner account | Dedicated project, email/password only, sign-up disabled | Phone use (L06); local mode works without it |
 | VM provider and size | Any small Linux VM with 1–2 GB RAM | L06 |
 | Private network | Tailscale with HTTPS | L06 |
-| Folder for the daily copies | One that is synced, such as iCloud Drive: it also covers losing the Mac | Installing the schedule (B01) |
 | Where the VM's copies go | A private bucket or a second machine reachable over Tailscale | L06, before regular use |
 | Claude model | `opus` for lessons; `claude-opus-5-5` with high effort for answers | Can change any time in `.env` |
