@@ -1,7 +1,7 @@
 /** Query keys and the shared queries several screens read. */
 import { useQuery } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import type { LessonFilters, SubjectId } from '../lib/api';
+import type { LessonFilters, NoteFilters, SubjectId } from '../lib/api';
 import { todayPollInterval } from '../lib/jobs';
 import { useServices } from './services';
 
@@ -15,6 +15,8 @@ export const keys = {
   job: (id: string) => ['job', id] as const,
   /** Everything about notes, which any change to one may touch. */
   notesAll: ['notes'] as const,
+  notes: (filters: NoteFilters) => ['notes', 'list', filters] as const,
+  notesLists: ['notes', 'list'] as const,
   lessonNotes: (lessonId: string) => ['notes', 'lesson', lessonId] as const,
   notesStatus: ['notes', 'status'] as const,
 };
@@ -45,6 +47,18 @@ export function useToday() {
   });
 }
 
+/** Which answers have arrived and which are on their way, checked while any are. */
+export function useNotesStatus() {
+  const { api, pollMs } = useServices();
+  return useQuery({
+    queryKey: keys.notesStatus,
+    queryFn: ({ signal }) => api.getNotesStatus(signal),
+    staleTime: 0,
+    refetchInterval: ({ state }) => (state.data?.waiting ? pollMs : false),
+    refetchIntervalInBackground: false,
+  });
+}
+
 export function useProgress() {
   const { api } = useServices();
   return useQuery({
@@ -66,6 +80,12 @@ const SHORT_LABELS: Record<SubjectId, string> = {
   literature: 'Literature',
   music: 'Music',
 };
+
+/** The subject with this ID; null when there is none, as for a changed address. */
+export function subjectWith(id: string | null): SubjectId | null {
+  const known = Object.keys(SHORT_LABELS) as SubjectId[];
+  return known.find((subject) => subject === id) ?? null;
+}
 
 /** Subject labels from the catalog, with a built-in fallback while it loads. */
 export function useSubjectLabel(): (id: SubjectId) => string {

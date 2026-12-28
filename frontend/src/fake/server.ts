@@ -683,6 +683,7 @@ export class FakeServer {
       daily: this.dailySlot(),
       jobs,
       unfinished,
+      earlier_note: structuredClone(this.notes.earlier(this.today)),
       allowance: {
         used: this.usedToday,
         limit: this.lessonsPerDay,
@@ -753,7 +754,7 @@ export class FakeServer {
     const now = this.now().toISOString();
     if (p.includes('/notes')) {
       if (method === 'GET') this.maybeAdvance();
-      const answered = this.notes.route(method, p, body);
+      const answered = this.notes.route(method, p, query, body);
       // What the client holds must not change with the server's copy.
       if (answered) return structuredClone(answered.body);
     }

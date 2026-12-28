@@ -39,6 +39,7 @@ const shots = [
     click: 'button[aria-label^="Notes"]',
   },
   { name: 'library', path: '/library', full: true },
+  { name: 'notes', path: '/notes', full: true },
   { name: 'progress', path: '/progress', full: true },
   { name: 'settings', path: '/settings', full: true },
   { name: 'sign-in', path: '/?auth=firebase' },
@@ -49,6 +50,7 @@ const shots = [
     path: '/lessons/l-vermeer?note=n-wall',
     viewport: desktop,
   },
+  { name: 'desktop-notes', path: '/notes', viewport: desktop },
 ];
 
 const browser = await chromium.launch();

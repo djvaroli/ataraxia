@@ -143,8 +143,12 @@ no HTML, images, or links.
 **Notes**, in the bottom navigation, lists every note, latest activity first, under the
 lesson each belongs to. Filters: passages only marked, notes the owner wrote,
 questions, unread, and subject. One note can be both written in and asked in. Search
-covers passages, messages, answers, titles, and lesson titles. A dot on the Notes tab
-means something arrived that has not been read: an answer, or a question that failed.
+covers passages, messages, answers, titles, and lesson titles. The page's address keeps
+the filters and the search, so Back from a lesson returns to the same list.
+
+A dot on the Notes tab means something arrived that has not been read: an answer, or a
+question that failed. The app looks for it when a screen opens, and every few seconds
+while a question is waiting; the list follows.
 
 **Today** shows one note from an earlier day. The choice is fixed for the day and is not
 stored: each earlier note gets a hash of its ID and the date, and the smallest wins.

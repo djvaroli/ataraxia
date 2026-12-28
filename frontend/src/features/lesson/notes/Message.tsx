@@ -1,7 +1,6 @@
 /** One message of the owner's in a note, with Claude's answer when it asked for one. */
-import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
-import { keys, useTimeZone } from '../../../app/queries';
+import { useNotesStatus, useTimeZone } from '../../../app/queries';
 import { useServices } from '../../../app/services';
 import { Icon } from '../../../components/Icon';
 import { InertMarkdown } from '../../../components/InertMarkdown';
@@ -12,7 +11,6 @@ import { EMPTY_DRAFT } from '../../../lib/drafts';
 import { formatMoment } from '../../../lib/format';
 import {
   followUpQuestion,
-  notesPollInterval,
   openQuestion,
   waitingReason,
 } from '../../../lib/notes';
@@ -248,20 +246,15 @@ function Answer({
       </div>
     );
   }
-  return <Waiting note={note} question={question} />;
+  return <Waiting question={question} />;
 }
 
-function Waiting({ note, question }: Pick<AnswerProps, 'note' | 'question'>) {
-  const { api, now, pollMs } = useServices();
+function Waiting({ question }: Pick<AnswerProps, 'question'>) {
+  const { now } = useServices();
   const timeZone = useTimeZone();
   // Only the server knows whether anyone is there to answer.
-  const status = useQuery({
-    queryKey: keys.notesStatus,
-    queryFn: ({ signal }) => api.getNotesStatus(signal),
-    staleTime: 0,
-    refetchInterval: notesPollInterval([note], now(), pollMs),
-  });
-  const reason = waitingReason(question, status.data?.worker, now(), timeZone);
+  const worker = useNotesStatus().data?.worker;
+  const reason = waitingReason(question, worker, now(), timeZone);
   return (
     <div className={styles.answer}>
       <InkLine />

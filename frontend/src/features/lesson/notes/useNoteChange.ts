@@ -78,6 +78,8 @@ export function useNoteChange(lessonId: string) {
     },
     onSettled: () => {
       void client.invalidateQueries({ queryKey: keys.notesAll });
+      // It shows a note too.
+      void client.invalidateQueries({ queryKey: keys.today });
     },
   });
 }

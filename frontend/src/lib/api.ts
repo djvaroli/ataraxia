@@ -47,6 +47,7 @@ export type MessageUpdate = Schemas['MessageUpdate'];
 export type NotesStatus = Schemas['NotesStatus'];
 export type NotePage = Schemas['NotePage'];
 export type ListedNote = Schemas['ListedNote'];
+export type NoteKind = 'highlight' | 'note' | 'question';
 export type Progress = Schemas['Progress'];
 export type SubjectProgress = Schemas['SubjectProgress'];
 export type DayActivity = Schemas['DayActivity'];
@@ -128,6 +129,15 @@ export async function getClientConfig(
   return (await response.json()) as ClientConfig;
 }
 
+/** A path with the filters that are set. */
+function withFilters(path: string, filters: LessonFilters | NoteFilters) {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(filters)) {
+    if (value) params.set(name, String(value));
+  }
+  return params.size > 0 ? `${path}?${params.toString()}` : path;
+}
+
 /** A connection can hang without failing. Nothing here takes the server this long. */
 const ANSWER_WITHIN_MS = 30_000;
 
@@ -204,18 +214,8 @@ export function createApiClient(fetchFn: FetchLike, getToken: TokenSource) {
     requestLesson: (request: LessonRequest) =>
       json<Job>('POST', '/lessons/requests', { body: request }),
 
-    listLessons: (filters: LessonFilters, signal?: AbortSignal) => {
-      const params = new URLSearchParams();
-      if (filters.saved) params.set('saved', 'true');
-      if (filters.subject) params.set('subject', filters.subject);
-      if (filters.q) params.set('q', filters.q);
-      if (filters.cursor) params.set('cursor', filters.cursor);
-      if (filters.limit) params.set('limit', String(filters.limit));
-      const query = params.toString();
-      return json<LessonPage>('GET', `/lessons${query ? `?${query}` : ''}`, {
-        signal,
-      });
-    },
+    listLessons: (filters: LessonFilters, signal?: AbortSignal) =>
+      json<LessonPage>('GET', withFilters('/lessons', filters), { signal }),
     getLesson: (id: string, signal?: AbortSignal) =>
       json<Lesson>('GET', lessonPath(id), { signal }),
     requestFollowUp: (id: string, request: FollowUpRequest) =>
@@ -265,6 +265,8 @@ export function createApiClient(fetchFn: FetchLike, getToken: TokenSource) {
       await send('DELETE', notePath(id));
       return null;
     },
+    listNotes: (filters: NoteFilters, signal?: AbortSignal) =>
+      json<NotePage>('GET', withFilters('/notes', filters), { signal }),
     getNotesStatus: (signal?: AbortSignal) =>
       json<NotesStatus>('GET', '/notes/status', { signal }),
 
@@ -286,12 +288,20 @@ export function createApiClient(fetchFn: FetchLike, getToken: TokenSource) {
   };
 }
 
-export interface LessonFilters {
-  saved?: boolean;
-  subject?: SubjectId;
+interface ListFilters {
+  subject?: SubjectId | null;
   q?: string;
   cursor?: string | null;
   limit?: number;
+}
+
+export interface LessonFilters extends ListFilters {
+  saved?: boolean;
+}
+
+export interface NoteFilters extends ListFilters {
+  kind?: NoteKind;
+  unread?: boolean;
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>;

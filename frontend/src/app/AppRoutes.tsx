@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import { Route, Routes } from 'react-router';
 import { LibraryPage } from '../features/library/LibraryPage';
+import { NotesPage } from '../features/notes/NotesPage';
 import { ProgressPage } from '../features/progress/ProgressPage';
 import { SettingsPage } from '../features/settings/SettingsPage';
 import { TodayPage } from '../features/today/TodayPage';
@@ -27,6 +28,7 @@ export function AppRoutes() {
         <Route element={<Shell />}>
           <Route index element={<TodayPage />} />
           <Route path="library" element={<LibraryPage />} />
+          <Route path="notes" element={<NotesPage />} />
           <Route path="progress" element={<ProgressPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="*" element={<NotFound />} />

@@ -72,6 +72,19 @@ class NoteRepository:
             messages = _messages(connection, [row["id"] for row in found])
         return [_note(row, messages) for row in found]
 
+    def listed(self, note_id: str) -> ListedNote | None:
+        with self._database.connect() as connection:
+            row = connection.execute(f"{_LISTED} WHERE n.id = ?", (note_id,)).fetchone()
+            return None if row is None else _listed(row, _messages(connection, [note_id]))
+
+    def made_before(self, day: date) -> list[str]:
+        """The IDs of the notes from the owner's days before `day`."""
+        with self._database.connect() as connection:
+            found = connection.execute(
+                "SELECT id FROM notes WHERE local_date < ?", (day.isoformat(),)
+            ).fetchall()
+        return [str(row["id"]) for row in found]
+
     def all_notes(self) -> list[Note]:
         with self._database.connect() as connection:
             found = connection.execute("SELECT * FROM notes ORDER BY created_at, id").fetchall()
@@ -111,14 +124,7 @@ class NoteRepository:
                 f"{_LISTED} {where} ORDER BY n.updated_at DESC, n.id DESC LIMIT :limit", params
             ).fetchall()
             messages = _messages(connection, [row["id"] for row in found])
-        return [
-            ListedNote(
-                **dict(_note(row, messages)),
-                lesson_title=row["lesson_title"],
-                subject=rows.subject_id(row["subject"]),
-            )
-            for row in found
-        ]
+        return [_listed(row, messages) for row in found]
 
     # Writing
 
@@ -346,6 +352,14 @@ def _note(row: sqlite3.Row, messages: dict[str, list[NoteMessage]]) -> Note:
         ),
         local_date=date.fromisoformat(row["local_date"]),
         messages=own,
+    )
+
+
+def _listed(row: sqlite3.Row, messages: dict[str, list[NoteMessage]]) -> ListedNote:
+    return ListedNote(
+        **dict(_note(row, messages)),
+        lesson_title=row["lesson_title"],
+        subject=rows.subject_id(row["subject"]),
     )
 
 

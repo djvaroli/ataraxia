@@ -114,7 +114,7 @@ function SettingsForm({ me }: { me: Me }) {
         <label className={ui.field}>
           <span className="visually-hidden">Time zone</span>
           <select
-            className={styles.select}
+            className={ui.select}
             value={prefs.time_zone}
             onChange={(event) => update({ time_zone: event.target.value })}
           >
@@ -213,7 +213,7 @@ function SettingsForm({ me }: { me: Me }) {
         <label className={`${ui.field} ${styles.hour}`}>
           <span className={ui.fieldLabel}>Ready by</span>
           <select
-            className={styles.select}
+            className={ui.select}
             value={prefs.morning_hour}
             disabled={!prefs.morning_lesson}
             onChange={(event) =>

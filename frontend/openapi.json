@@ -3168,6 +3168,17 @@
           "daily": {
             "$ref": "#/components/schemas/DailySlot"
           },
+          "earlier_note": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ListedNote"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A note from an earlier day: the same one all day, another one tomorrow."
+          },
           "jobs": {
             "description": "Today's other jobs that are queued, running, or failed, newest first.",
             "items": {
@@ -3198,6 +3209,7 @@
           "daily",
           "jobs",
           "unfinished",
+          "earlier_note",
           "allowance",
           "worker"
         ],

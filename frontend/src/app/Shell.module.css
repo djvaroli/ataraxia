@@ -41,7 +41,7 @@
 
 .navList {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   max-width: var(--column);
   margin: 0 auto;
   padding: 0 var(--gutter);
@@ -82,6 +82,21 @@
 
 .active {
   color: var(--ink);
+}
+
+.label {
+  position: relative;
+}
+
+/* Beside the word, which stays where it is. */
+.dot {
+  position: absolute;
+  top: -0.15rem;
+  left: 100%;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: var(--alert);
 }
 
 .active::before {

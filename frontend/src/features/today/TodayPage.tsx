@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { keys, useMe, useProgress, useToday } from '../../app/queries';
 import { useServices } from '../../app/services';
 import { LessonRow } from '../../components/LessonRow';
+import { NoteRow } from '../../components/NoteRow';
 import { useDocumentTitle } from '../../components/useDocumentTitle';
 import ui from '../../components/ui.module.css';
 import type { Today } from '../../lib/api';
@@ -85,6 +86,16 @@ export function TodayPage() {
             {data.unfinished.map((lesson) => (
               <LessonRow key={lesson.id} lesson={lesson} showProgress />
             ))}
+          </ul>
+        </section>
+      )}
+      {data.earlier_note && (
+        <section className={styles.section} aria-labelledby="earlier-title">
+          <h2 id="earlier-title" className={ui.sectionTitle}>
+            From your notes
+          </h2>
+          <ul className={styles.list}>
+            <NoteRow note={data.earlier_note} showLesson />
           </ul>
         </section>
       )}

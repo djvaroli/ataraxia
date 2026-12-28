@@ -182,6 +182,30 @@
   line-height: 1.5;
 }
 
+.select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 2rem 0.5rem 0;
+  border: 0;
+  border-bottom: 1px solid var(--rule-strong);
+  border-radius: 0;
+  background: transparent
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23887d6c' stroke-width='1.4'%3E%3Cpath d='m1 1.5 5 5 5-5'/%3E%3C/svg%3E")
+    no-repeat right 0.25rem center;
+  appearance: none;
+  font-family: var(--serif);
+  font-size: 1.125rem;
+}
+
+.select:disabled {
+  color: var(--ink-faint);
+}
+
+.select option {
+  background: var(--paper);
+  color: var(--ink);
+}
+
 .error {
   font-family: var(--sans);
   font-size: 0.875rem;

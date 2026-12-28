@@ -4,8 +4,10 @@
  */
 import type {
   Lesson,
+  ListedNote,
   Note,
   NoteMessage,
+  NotePage,
   NoteQuestion,
   NotesStatus,
   Passage,
@@ -51,6 +53,12 @@ export class FakeNotes {
 
   all(): Note[] {
     return [...this.notes.values()];
+  }
+
+  /** A note made before `day`; the real API chooses another one each day. */
+  earlier(day: string): ListedNote | null {
+    const note = this.all().find(({ local_date }) => local_date < day);
+    return note ? this.listed(note) : null;
   }
 
   /** Store a note as if the owner had made it earlier. Its title and unread mark come
@@ -111,9 +119,13 @@ export class FakeNotes {
   route(
     method: string,
     path: string,
+    query: URLSearchParams,
     body: unknown,
   ): { body: unknown } | undefined {
     const update = asRecord(body);
+    if (method === 'GET' && path === '/notes') {
+      return { body: this.page(query) };
+    }
     if (method === 'GET' && path === '/notes/status') {
       return { body: this.status() };
     }
@@ -153,6 +165,34 @@ export class FakeNotes {
 
   private now(): string {
     return this.options.now().toISOString();
+  }
+
+  private listed(note: Note): ListedNote {
+    const { title, subject } = this.options.lesson(note.lesson_id);
+    return { ...note, lesson_title: title, subject };
+  }
+
+  private page(query: URLSearchParams): NotePage {
+    const [kind, subject] = [query.get('kind'), query.get('subject')];
+    const q = query.get('q')?.toLowerCase();
+    const found = this.all()
+      .map((note) => this.listed(note))
+      .filter((note) => {
+        if (query.get('unread') === 'true' && !note.unread_at) return false;
+        if (subject && note.subject !== subject) return false;
+        if (q && !textOf(note).toLowerCase().includes(q)) return false;
+        return !kind || kindsOf(note).includes(kind);
+      })
+      .sort(
+        (a, b) =>
+          b.updated_at.localeCompare(a.updated_at) || b.id.localeCompare(a.id),
+      );
+    const start = Number(query.get('cursor') ?? 0);
+    const end = start + Number(query.get('limit') ?? 20);
+    return {
+      items: found.slice(start, end),
+      next_cursor: end < found.length ? String(end) : null,
+    };
   }
 
   private status(): NotesStatus {
@@ -323,6 +363,24 @@ export class FakeNotes {
         .sort()
         .at(-1) ?? null;
   }
+}
+
+/** Everything a search looks at. */
+function textOf(note: ListedNote): string {
+  return [
+    note.lesson_title,
+    note.passage?.quote,
+    ...note.messages.flatMap(({ text, question }) => [
+      text,
+      question?.title,
+      question?.answer_markdown,
+    ]),
+  ].join('\n');
+}
+
+function kindsOf({ messages }: Note): string[] {
+  if (messages.length === 0) return ['highlight'];
+  return messages.map(({ question }) => (question ? 'question' : 'note'));
 }
 
 function openQuestion(note: Note): NoteMessage | undefined {

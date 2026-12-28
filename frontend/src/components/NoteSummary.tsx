@@ -10,9 +10,11 @@ interface NoteSummaryProps {
     | Note
     /** Typed or marked, and not stored yet. */
     | { passage: Passage | null; unsaved: string };
+  /** When it was last changed, for lists that go by it. */
+  date?: string;
 }
 
-export function NoteSummary({ note }: NoteSummaryProps) {
+export function NoteSummary({ note, date }: NoteSummaryProps) {
   const { passage } = note;
   const stored = 'messages' in note ? note : null;
   const words =
@@ -32,11 +34,12 @@ export function NoteSummary({ note }: NoteSummaryProps) {
       )}
       {stored?.title && <span className={styles.title}>{stored.title}</span>}
       {words[0] && <span className={styles.words}>{words[0]}</span>}
-      {(stored?.unread_at || waiting || !stored) && (
+      {(date || stored?.unread_at || waiting || !stored) && (
         <span className={`${ui.meta} ${styles.state}`}>
+          {date && <span>{date}</span>}
           {stored?.unread_at && <span className={styles.unread}>Unread</span>}
-          {waiting && 'Claude is answering'}
-          {!stored && 'Not saved yet'}
+          {waiting && <span>Waiting for Claude</span>}
+          {!stored && <span>Not saved yet</span>}
         </span>
       )}
     </span>
