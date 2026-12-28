@@ -1,0 +1,18 @@
+.empty {
+  margin: 2rem 0;
+  font-style: italic;
+  color: var(--ink-soft);
+}
+
+.failed {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+  margin: 2rem 0;
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  margin-top: 1rem;
+}

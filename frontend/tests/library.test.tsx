@@ -96,6 +96,27 @@ describe('Library', () => {
     ).not.toBeInTheDocument();
   });
 
+  test('keeps what is loaded when loading more fails', async () => {
+    const server = new FakeServer({ now: () => NOW });
+    server.addOlderLessons(15);
+    const { user } = renderApp({ server, path: '/library' });
+    await screen.findByRole('heading', { name: 'November 2026' });
+    server.failNext({
+      path: /\/lessons$/,
+      status: 409,
+      code: 'conflict',
+      message: 'Not now.',
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not now.');
+    expect(screen.getByRole('link', { name: /Rosetta Stone/ })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/sunsets are red \(15\)/)).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   test('says when nothing matches', async () => {
     const { user } = renderApp({ path: '/library' });
     await screen.findByRole('heading', { name: 'November 2026' });
