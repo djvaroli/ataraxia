@@ -25,7 +25,7 @@ The worker image contains a pinned Claude Code CLI; the login is stored on the `
 docker compose exec -it worker claude auth login
 ```
 
-Open the printed URL in your browser, sign in with your Claude account, and paste the code back into the terminal. `docker compose exec worker claude auth status` shows the result. This login lasts about a month; the app warns before it ends. Alternatively run `claude setup-token` on your own computer (it prints a one-year token), put it in `.env` as `CLAUDE_CODE_OAUTH_TOKEN=…`, and recreate the worker with `docker compose up -d worker`.
+Open the printed URL in your browser, sign in with your Claude account, and paste the code back into the terminal. `docker compose exec worker claude auth status` shows the result. This login lasts a few weeks; the app warns when it ends. For a longer one, run `claude setup-token` on your own computer (it prints a one-year token), put it in `.env` as `CLAUDE_CODE_OAUTH_TOKEN=…`, and recreate the worker with `docker compose up -d worker`.
 
 To try the app without Claude, start it with `ATARAXIA_GENERATOR=fake` to get sample lessons.
 

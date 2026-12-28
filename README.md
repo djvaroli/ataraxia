@@ -3,8 +3,9 @@
 Ataraxia is a private learning app: one Claude-written lesson a day on art, history,
 film, words, geography and geopolitics, science, mathematics, computer science, and
 more. Lessons start as a 10–15 minute read and can be saved, rated, and continued
-into deeper follow-ups. Every action is recorded so the history can be reviewed,
-summarized, and used to tune what comes next.
+into deeper follow-ups. Passages can be highlighted, annotated, and asked about; Claude
+answers in place. Every action is recorded so the history can be reviewed, summarized,
+and used to tune what comes next.
 
 The app runs in Docker on one machine, uses the owner's Claude subscription through
 the Claude Code CLI, and is reached from a phone over a private network with Firebase
@@ -65,6 +66,7 @@ The first runs formatting, lint, Python/TypeScript typechecks, tests, the fronte
 | --- | --- |
 | [Product and experience](docs/product.md) | The lesson loop, screens, activity record, look and feel, limits |
 | [Lessons](docs/lessons.md) | Jobs, subject choice, calling Claude, content rules, events |
+| [Notes](docs/notes.md) | Highlights, notes, questions to Claude, and how notes keep their place |
 | [Architecture and data](docs/architecture.md) | Services, storage, API, authentication, security |
 | [Deployment](docs/deployment.md) | VM, private network, hardening, backups |
 | [Delivery](docs/delivery.md) | Acceptance per roadmap item and the test strategy |
