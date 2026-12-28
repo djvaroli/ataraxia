@@ -27,7 +27,7 @@ the copies. Next: editing lessons (E01), then L06 (VM, Tailscale, Firebase).
 | N02 | Claude answers questions about a lesson in their own queue | N01, L04 | Done: [#26](https://github.com/djvaroli/ataraxia/pull/26); real answers verified |
 | N03 | Highlight, note, and ask in the reader, with replies | N02, L05 | Done: [#27](https://github.com/djvaroli/ataraxia/pull/27), [#28](https://github.com/djvaroli/ataraxia/pull/28) |
 | N04 | Notes page, unread mark, and an earlier note on Today | N03 | Done: [#29](https://github.com/djvaroli/ataraxia/pull/29) |
-| B01 | A daily copy of the database is kept outside the Docker volume, with a tested restore; the local part of L06's backup | — | Tools and restore drill done: PULL-REQUEST; the schedule waits for the owner's choice of folder |
+| B01 | A daily copy of the database is kept outside the Docker volume, with a tested restore; the local part of L06's backup | — | Tools and restore drill done: [#34](https://github.com/djvaroli/ataraxia/pull/34); the schedule waits for the owner's choice of folder |
 | E01 | Edit a lesson, by hand or by asking Claude; notes keep their place | N03 | Planned next |
 
 Later, after a few weeks of use: quizzes and spaced review, recaps from the activity
