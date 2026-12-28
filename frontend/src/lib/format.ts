@@ -70,6 +70,16 @@ export function formatMoment(iso: string, timeZone?: string): string {
   }).format(new Date(iso));
 }
 
+/** "24 Nov 2026" in the owner's time zone. */
+export function formatDate(iso: string, timeZone?: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone,
+  }).format(new Date(iso));
+}
+
 /** "2 December" in the owner's time zone. */
 export function formatDay(iso: string, timeZone?: string): string {
   return new Intl.DateTimeFormat('en-GB', {

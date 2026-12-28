@@ -1,7 +1,10 @@
 """Notes on a lesson: the passage a note is attached to, its messages, and searching them."""
 
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import date
+from hashlib import sha256
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -43,6 +46,17 @@ class NewMessage:
     id: str
     text: str
     ask: bool = False
+
+
+def note_of_the_day(note_ids: Iterable[str], today: date) -> str | None:
+    """One of the notes: the same one all day, and any of them on another day. Nothing
+    has to be stored, because each day gives every note another hash and the smallest
+    one wins."""
+    return min(
+        note_ids,
+        key=lambda note_id: sha256(f"{today.isoformat()} {note_id}".encode()).digest(),
+        default=None,
+    )
 
 
 def searchable(text: str) -> str:

@@ -247,6 +247,46 @@ class TestFinding:
         )
 
 
+class TestToday:
+    def highlights(self, world: World, lesson_id: str, number: int) -> set[str]:
+        ids = {f"note-{index}" for index in range(number)}
+        for note_id in ids:
+            world.api.notes.put(lesson_id, note_id, passage("words"), None)
+        return ids
+
+    def test_shows_the_same_earlier_note_all_day(self, world: World) -> None:
+        lesson_id = prepare_lesson(world)
+        made = self.highlights(world, lesson_id, 5)
+        assert world.api.today.today().earlier_note is None  # Nothing is from before today.
+        world.clock.advance(hours=24)
+        chosen = world.api.today.today().earlier_note
+        assert chosen is not None and chosen.id in made
+        assert chosen.subject == "art"
+        assert chosen.lesson_title == world.api.library.get(lesson_id).title
+        world.clock.advance(minutes=30)
+        lesson_note(world, lesson_id, "Written today")
+        assert world.api.today.today().earlier_note == chosen
+
+    def test_shows_every_note_sooner_or_later(self, world: World) -> None:
+        made = self.highlights(world, prepare_lesson(world), 4)
+        shown = set()
+        for _ in range(40):
+            world.clock.advance(hours=24)
+            note = world.api.today.today().earlier_note
+            shown.add(None if note is None else note.id)
+        assert shown == made
+
+    def test_takes_another_when_the_note_is_deleted(self, world: World) -> None:
+        self.highlights(world, prepare_lesson(world), 2)
+        world.clock.advance(hours=24)
+        for left in (1, 0):
+            note = world.api.today.today().earlier_note
+            assert note is not None
+            world.api.notes.delete(note.id)
+            assert count(world, "notes") == left
+        assert world.api.today.today().earlier_note is None
+
+
 def test_searchable_folds_case_accents_and_typography() -> None:
     assert searchable("L’Étranger — “Été”…") == 'l\'etranger - "ete"...'
     assert searchable("STRASSE") == searchable("Straße")

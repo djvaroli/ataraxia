@@ -196,6 +196,7 @@ def create_api_services(
         today=TodayService(
             repositories.jobs,
             repositories.lessons,
+            repositories.notes,
             repositories.status,
             preferences,
             lessons_per_day=limit,

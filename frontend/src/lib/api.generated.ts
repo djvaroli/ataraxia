@@ -1648,6 +1648,8 @@ export interface components {
         Today: {
             allowance: components["schemas"]["Allowance"];
             daily: components["schemas"]["DailySlot"];
+            /** @description A note from an earlier day: the same one all day, another one tomorrow. */
+            earlier_note: components["schemas"]["ListedNote"] | null;
             /**
              * Jobs
              * @description Today's other jobs that are queued, running, or failed, newest first.

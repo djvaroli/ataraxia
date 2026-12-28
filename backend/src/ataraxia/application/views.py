@@ -213,6 +213,9 @@ class Today(_Model):
     unfinished: list[LessonSummary] = Field(
         description="Opened but unfinished lessons from the last 14 days, newest first, max 5."
     )
+    earlier_note: ListedNote | None = Field(
+        description="A note from an earlier day: the same one all day, another one tomorrow."
+    )
     allowance: Allowance
     worker: WorkerStatus
 
