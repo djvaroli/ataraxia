@@ -7,6 +7,8 @@ import os
 import re
 import socket
 import subprocess
+import sys
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -119,6 +121,29 @@ def stored_question(base: str, lesson_id: str) -> dict[str, object]:
     return question
 
 
+def host_tool(name: str, *args: str) -> str:
+    """Run a tool that works on this stack from outside; return what it prints."""
+    command = [sys.executable, str(ROOT / "scripts" / name), *args, "--project", PROJECT]
+    return subprocess.run(command, check=True, text=True, stdout=subprocess.PIPE).stdout.strip()
+
+
+def check_backup_and_restore(base: str, lesson_id: str) -> None:
+    """Copy the database out, delete the note, and get it back with its answer."""
+    notes = f"/api/v1/lessons/{lesson_id}/notes"
+    host = {"Host": "localhost:" + base.rsplit(":", 1)[1]}
+    with tempfile.TemporaryDirectory() as folder:
+        copy = host_tool("backup.py", folder)
+        [note] = json.loads(request(base, notes, headers=host)[1])
+        gone = request(base, f"/api/v1/notes/{note['id']}", method="DELETE", headers=host)
+        assert gone[0] == 204, gone
+        host_tool("restore.py", copy, "--dry-run")
+        assert api(base, notes) == [], "The dry run brought the note back"
+        host_tool("restore.py", copy)
+        wait_ready(base)
+        assert stored_question(base, lesson_id)["answer_markdown"]
+        assert len(list(Path(folder).glob("*-before-restore.db"))) == 1
+
+
 def status(base: str, path: str) -> int:
     try:
         return request(base, path)[0]
@@ -216,6 +241,8 @@ def main() -> None:
         print("Lesson prepared and read through nginx; forged Host refused", flush=True)
         check_note_flow(base, lesson_id)
         print("Question about a passage answered by the worker", flush=True)
+        check_backup_and_restore(base, lesson_id)
+        print("Deleted note restored from a copy, with its answer", flush=True)
         for service in ("frontend", "api", "worker"):
             container = compose("ps", "--quiet", service)
             ports = subprocess.check_output(

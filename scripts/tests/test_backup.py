@@ -2,61 +2,30 @@
 
 import os
 import shutil
+import signal
 import sqlite3
 import stat
 import subprocess
 import sys
+import time
 from contextlib import closing
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import backup
 import pytest
 from backup import ToolError
-from fake_docker import FakeDocker
-from support import make_world, prepare_lesson
+from fakes import NOW, Clock, FakeDocker, add_event, make_database, names
 
-NOW = datetime(2026, 12, 28, 9, 15, tzinfo=UTC)
 NAME = "ataraxia-2026-12-28T091500Z.db"
 
 
-class Clock:
-    """Time that passes only while the tool sleeps."""
-
-    def __init__(self) -> None:
-        self.now = NOW
-        self.pauses: list[float] = []
-
-    def __call__(self) -> datetime:
-        return self.now
-
-    def sleep(self, seconds: float) -> None:
-        self.pauses.append(seconds)
-        self.now += timedelta(seconds=seconds)
-
-
-def make_database(folder: Path, lessons: int) -> Path:
-    """A database written by the real application, holding this many lessons."""
-    folder.mkdir()
-    world = make_world(folder, database_path=folder / "ataraxia.db", max_lessons_per_day=20)
-    for _ in range(lessons):
-        prepare_lesson(world)
-    return folder / "ataraxia.db"
-
-
 @pytest.fixture
-def app(tmp_path: Path) -> FakeDocker:
+def docker(tmp_path: Path) -> FakeDocker:
     """Docker with a running app that holds two lessons."""
     make_database(tmp_path / "volume", lessons=2)
     (tmp_path / "container-tmp").mkdir()
     return FakeDocker(tmp_path / "volume", tmp_path / "container-tmp")
-
-
-@pytest.fixture
-def docker(app: FakeDocker) -> FakeDocker:
-    """The same, sending a finished copy without running the app's command each time."""
-    app.sent = (app.data / "ataraxia.db").read_bytes()
-    return app
 
 
 def run(docker: FakeDocker, folder: Path, *options: str, clock: Clock | None = None) -> int:
@@ -70,18 +39,15 @@ def scalar(database: Path, statement: str) -> object:
         return connection.execute(statement).fetchone()[0]
 
 
-def names(folder: Path) -> list[str]:
-    return sorted(path.name for path in folder.iterdir()) if folder.exists() else []
-
-
 def test_a_copy_has_the_same_rows_and_only_the_owner_can_read_it(
-    app: FakeDocker, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    docker: FakeDocker, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    docker.runs_the_app = True
     folder = tmp_path / "new" / "copies"
-    assert run(app, folder) == 0
+    assert run(docker, folder) == 0
     assert names(folder) == [NAME]
     copy = folder / NAME
-    source = app.data / "ataraxia.db"
+    source = docker.live
     for statement in (
         "SELECT group_concat(id) FROM lessons",
         "SELECT count(*) FROM activity_events",
@@ -93,7 +59,7 @@ def test_a_copy_has_the_same_rows_and_only_the_owner_can_read_it(
     printed = capsys.readouterr()
     assert printed.out == f"{copy}\n"
     assert "Lessons 2," in printed.err
-    assert names(app.temporary) == []
+    assert names(docker.temporary) == []
 
 
 def test_docker_not_running(
@@ -107,24 +73,27 @@ def test_docker_not_running(
     assert names(tmp_path / "copies") == []
 
 
+@pytest.mark.parametrize("state", ["exited", "restarting"])
 def test_app_not_running(
-    docker: FakeDocker, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    state: str, docker: FakeDocker, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    docker.running.clear()
+    docker.states["api"] = state
     assert run(docker, tmp_path / "copies") == 1
-    assert "ataraxia-test" in capsys.readouterr().err
+    error = capsys.readouterr().err
+    assert "not running" in error and "ataraxia-test" in error
     assert names(tmp_path / "copies") == []
 
 
 def test_what_the_app_refuses_to_copy_leaves_nothing_behind(
-    app: FakeDocker, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    docker: FakeDocker, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    with closing(sqlite3.connect(app.data / "ataraxia.db")) as connection:
+    docker.runs_the_app = True
+    with closing(sqlite3.connect(docker.live)) as connection:
         connection.execute("PRAGMA user_version = 4")
-    assert run(app, tmp_path / "copies") == 1
+    assert run(docker, tmp_path / "copies") == 1
     assert "Database schema is 4" in capsys.readouterr().err
     assert names(tmp_path / "copies") == []
-    assert names(app.temporary) == []
+    assert names(docker.temporary) == []
 
 
 def another_apps(folder: Path) -> bytes:
@@ -139,7 +108,7 @@ def another_apps(folder: Path) -> bytes:
 def test_a_bad_copy_is_not_kept_and_removes_nothing(
     kind: str, docker: FakeDocker, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    source = docker.data / "ataraxia.db"
+    source = docker.live
     whole = source.read_bytes()
     docker.sent = {
         "empty": b"",
@@ -160,15 +129,18 @@ def test_a_bad_copy_is_not_kept_and_removes_nothing(
 def test_only_copies_past_their_time_are_removed(docker: FakeDocker, tmp_path: Path) -> None:
     folder = tmp_path / "copies"
     folder.mkdir()
-    expired = "ataraxia-2026-11-28T091459Z.db"
+    expired = [
+        "ataraxia-2026-11-28T091459Z.db",
+        "ataraxia-2026-11-28T091459Z-before-restore.db",
+    ]
     kept = [
         "2026-10-01-before-notes.db",
         "ataraxia-2026-10-01.db",
         "ataraxia-2026-11-28T091500Z.db",
         "ataraxia-2026-12-27T091500Z.db",
     ]
-    for name in [expired, *kept]:
-        shutil.copy(docker.data / "ataraxia.db", folder / name)
+    for name in [*expired, *kept]:
+        shutil.copy(docker.live, folder / name)
     assert run(docker, folder) == 0
     assert names(folder) == [*kept, NAME]
 
@@ -177,7 +149,7 @@ def test_the_age_limit_can_be_changed(docker: FakeDocker, tmp_path: Path) -> Non
     folder = tmp_path / "copies"
     folder.mkdir()
     for name in ("ataraxia-2026-12-25T091500Z.db", "ataraxia-2026-12-27T091500Z.db"):
-        shutil.copy(docker.data / "ataraxia.db", folder / name)
+        shutil.copy(docker.live, folder / name)
     assert run(docker, folder, "--keep-days", "2") == 0
     assert names(folder) == ["ataraxia-2026-12-27T091500Z.db", NAME]
 
@@ -192,15 +164,11 @@ def test_an_old_copy_that_holds_more_is_kept(
     old = folder / "ataraxia-2026-11-01T090000Z.db"
     if more == "lessons":
         shutil.copy(make_database(tmp_path / "earlier", lessons=3), old)
-        change = "DELETE FROM activity_events"
+        with closing(sqlite3.connect(old)) as connection, connection:
+            connection.execute("DELETE FROM activity_events")
     else:
-        shutil.copy(docker.data / "ataraxia.db", old)
-        change = (
-            "INSERT INTO activity_events (occurred_at, local_date, type)"
-            " VALUES ('2026-11-01T09:00:00Z', '2026-11-01', 'app.opened')"
-        )
-    with closing(sqlite3.connect(old)) as connection, connection:
-        connection.execute(change)
+        shutil.copy(docker.live, old)
+        add_event(old)
     assert run(docker, folder) == 0
     assert names(folder) == [old.name, NAME]
     assert old.name in capsys.readouterr().err
@@ -215,6 +183,35 @@ def test_an_old_copy_that_cannot_be_read_is_kept(docker: FakeDocker, tmp_path: P
     assert names(folder) == [old.name, NAME]
 
 
+def test_what_cannot_be_removed_does_not_spoil_the_run(
+    docker: FakeDocker,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """For example a copy that was locked in the Finder, to keep it for good."""
+    folder = tmp_path / "copies"
+    folder.mkdir()
+    partial = folder / ".ataraxia-1.partial"
+    locked = folder / "ataraxia-2026-11-01T090000Z.db"
+    old = folder / "ataraxia-2026-11-02T090000Z.db"
+    for path in (partial, locked, old):
+        shutil.copy(docker.live, path)
+    os.utime(partial, (0, 0))
+    unlink = Path.unlink
+
+    def refuse(path: Path, missing_ok: bool = False) -> None:
+        if path in (partial, locked):
+            raise PermissionError(1, "Operation not permitted")
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    assert run(docker, folder) == 0
+    assert names(folder) == [partial.name, locked.name, NAME]
+    error = capsys.readouterr().err
+    assert f"Kept {partial.name}" in error and f"Kept {locked.name}" in error
+
+
 def test_waits_until_the_app_can_be_reached(docker: FakeDocker, tmp_path: Path) -> None:
     docker.outages = [ToolError("no connection"), ToolError("no connection")]
     clock = Clock()
@@ -226,7 +223,7 @@ def test_waits_until_the_app_can_be_reached(docker: FakeDocker, tmp_path: Path) 
 def test_gives_up_when_the_wait_is_over(
     docker: FakeDocker, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    docker.running.clear()
+    docker.states["api"] = "exited"
     clock = Clock()
     assert run(docker, tmp_path / "copies", "--wait", "5", clock=clock) == 1
     assert clock.now == NOW + timedelta(minutes=5)
@@ -242,8 +239,24 @@ def test_clears_what_a_killed_run_left(docker: FakeDocker, tmp_path: Path) -> No
         partial.write_bytes(b"half a copy")
         moment = (NOW - age).timestamp()
         os.utime(partial, (moment, moment))
+    # Listed, but not there any more, as when another run finishes at that moment.
+    finished = folder / ".ataraxia-3.partial"
+    finished.symlink_to("gone")
     assert run(docker, folder) == 0
-    assert names(folder) == [in_use.name, NAME]
+    assert names(folder) == [in_use.name, finished.name, NAME]
+
+
+def test_clears_what_a_killed_run_left_in_the_container(docker: FakeDocker, tmp_path: Path) -> None:
+    docker.runs_the_app = True
+    abandoned = docker.temporary / "ataraxia-copy.abandoned"
+    in_use = docker.temporary / "ataraxia-copy.in-use"
+    for folder in (abandoned, in_use):
+        folder.mkdir()
+        (folder / "copy.db").write_bytes(b"half a copy")
+    two_hours_ago = time.time() - 7200
+    os.utime(abandoned, (two_hours_ago, two_hours_ago))
+    assert run(docker, tmp_path / "copies") == 0
+    assert names(docker.temporary) == [in_use.name]
 
 
 @pytest.mark.parametrize("options", [["--keep-days", "0"], ["--wait", "-1"], ["--keep-days", "x"]])
@@ -286,6 +299,31 @@ def test_a_stopped_run_leaves_nothing_behind(docker_command: Path, tmp_path: Pat
     assert names(folder) == []
 
 
+@pytest.mark.parametrize("stop", ["SIGHUP", "SIGINT", "SIGTERM"])
+def test_stopping_a_tool_again_does_not_cut_its_cleanup_short(stop: str) -> None:
+    script = f"""
+import os, signal, backup
+
+def tool():
+    try:
+        os.kill(os.getpid(), signal.{stop})
+        print("went on")
+    finally:
+        os.kill(os.getpid(), signal.{stop})
+        print("cleaned up")
+
+backup.run(tool)
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", script],
+        env={"PYTHONPATH": str(Path(backup.__file__).parent)},
+        capture_output=True,
+        text=True,
+    )
+    assert done.stdout == "cleaned up\n"
+    assert done.returncode == 128 + signal.Signals[stop]
+
+
 def test_docker_output_and_input(docker_command: Path, tmp_path: Path) -> None:
     write_command(docker_command, 'echo "$@"', "/bin/cat")
     given = tmp_path / "given"
@@ -300,6 +338,18 @@ def test_docker_failure_carries_the_last_line(docker_command: Path) -> None:
     write_command(docker_command, "echo Traceback >&2", "echo the reason >&2", "exit 1")
     with pytest.raises(ToolError, match="^the reason$"):
         backup.run_docker("exec", "x")
+
+
+def test_docker_failure_leaves_out_the_advice(docker_command: Path) -> None:
+    write_command(
+        docker_command,
+        "echo 'docker: Error response from daemon: No such image' >&2",
+        "echo >&2",
+        "echo \"Run 'docker run --help' for more information\" >&2",
+        "exit 125",
+    )
+    with pytest.raises(ToolError, match="No such image$"):
+        backup.run_docker("run", "x")
 
 
 def test_docker_failure_without_a_message(docker_command: Path) -> None:

@@ -22,21 +22,26 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import closing, suppress
+from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import IO, Protocol
+from typing import IO, NoReturn, Protocol
 
 NAME = "ataraxia-%Y-%m-%dT%H%M%SZ.db"
+# What scripts/restore.py calls the database it replaced; it ages like any other copy.
+KEPT_NAME = "ataraxia-%Y-%m-%dT%H%M%SZ-before-restore.db"
 RETRY_SECONDS = 60
 TRANSFER_SECONDS = 600
 
 # Runs in the API container. The app's command writes a file, so the copy passes through
-# a private folder there, which goes away whether or not the command succeeds.
+# a private folder there, which goes away whether or not the command succeeds. Docker
+# kills all this when its command line is stopped; the next run clears what that leaves.
 SEND_COPY = """
 set -e
-folder=$(mktemp -d)
+temporary=${TMPDIR:-/tmp}
+find "$temporary" -maxdepth 1 -name 'ataraxia-copy.*' -mmin +60 -exec rm -rf {} +
+folder=$(mktemp -d "$temporary/ataraxia-copy.XXXXXX")
 trap 'rm -rf "$folder"' EXIT
 python -m ataraxia.tools backup "$folder/copy.db"
 cat "$folder/copy.db"
@@ -79,8 +84,10 @@ def run_docker(
     except subprocess.TimeoutExpired:
         raise ToolError(f"Docker did not answer within {timeout:g} seconds") from None
     if done.returncode != 0:
-        lines = done.stderr.decode(errors="replace").strip().splitlines()
-        raise ToolError(lines[-1] if lines else f"docker {args[0]} exited with {done.returncode}")
+        printed = done.stderr.decode(errors="replace").splitlines()
+        # `docker run` ends its errors with advice to read its help.
+        reasons = [line for line in printed if line.strip() and not line.startswith("Run 'docker ")]
+        raise ToolError(reasons[-1] if reasons else f"docker {args[0]}: exit {done.returncode}")
     return (done.stdout or b"").decode()
 
 
@@ -108,15 +115,15 @@ class Contents:
         )
 
 
-def check(path: Path) -> Contents:
+def check(copy: Path) -> Contents:
     """Count what a copy holds; raise if it is damaged or not from Ataraxia."""
     try:
         # Immutable, because SQLite must neither change a copy nor put files beside it.
-        uri = f"{path.resolve().as_uri()}?immutable=1"
+        uri = f"{copy.resolve().as_uri()}?immutable=1"
         with closing(sqlite3.connect(uri, uri=True)) as database:
             found = str(database.execute("PRAGMA integrity_check").fetchone()[0])
             if found != "ok":
-                raise ToolError(f"{path.name} is damaged: {' '.join(found.split())}")
+                raise ToolError(f"The copy is damaged: {' '.join(found.split())}")
             schema = int(database.execute("PRAGMA user_version").fetchone()[0])
             tables = database.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
@@ -130,53 +137,74 @@ def check(path: Path) -> Contents:
                 counted = database.execute("SELECT count(answer) FROM note_questions").fetchone()
                 answers = int(counted[0])
     except sqlite3.Error as error:
-        raise ToolError(f"{path.name} cannot be read: {error}") from error
+        raise ToolError(f"The copy cannot be read: {error}") from error
     if schema < 1 or not {"lessons", "activity_events"} <= rows.keys():
-        raise ToolError(f"{path.name} is not a copy of Ataraxia's database")
+        raise ToolError("The copy is not of Ataraxia's database")
     return Contents(schema, rows, answers)
 
 
-def api_container(docker: Docker, project: str) -> str:
-    """The ID of the project's running API container."""
-    filters = (
-        f"label=com.docker.compose.project={project}",
-        "label=com.docker.compose.service=api",
-        "label=com.docker.compose.oneoff=False",
-        "status=running",
-    )
+def containers(docker: Docker, project: str, service: str, *options: str) -> list[str]:
+    """The IDs of a service's containers; raise if Docker cannot be asked."""
+    labels = {"project": project, "service": service, "oneoff": "False"}
+    filters = [
+        part
+        for label, value in labels.items()
+        for part in ("--filter", f"label=com.docker.compose.{label}={value}")
+    ]
     try:
-        found = docker("ps", "--quiet", *(part for each in filters for part in ("--filter", each)))
+        return docker("ps", "--quiet", *filters, *options).split()
     except ToolError as error:
         raise ToolError(f"Docker is not running or cannot be reached: {error}") from error
-    if not found.split():
-        raise ToolError(f"Ataraxia is not running: Compose project {project} has no running API")
-    return found.split()[0]
+
+
+def fetch(docker: Docker, api: str, target: Path) -> None:
+    """Have the running app write a copy of its database into a file here."""
+    with target.open("wb") as file:
+        docker("exec", api, "sh", "-c", SEND_COPY, stdout=file, timeout=TRANSFER_SECONDS)
+        file.flush()
+        os.fsync(file.fileno())
+
+
+@contextmanager
+def partial_file(folder: Path) -> Iterator[Path]:
+    """A private file to rename once it is good; otherwise it goes away again."""
+    handle, name = tempfile.mkstemp(dir=folder, prefix=".ataraxia-", suffix=".partial")
+    os.close(handle)
+    try:
+        yield Path(name)
+    finally:
+        Path(name).unlink(missing_ok=True)
 
 
 def make_copy(docker: Docker, project: str, folder: Path, now: datetime) -> tuple[Path, Contents]:
     """Bring a checked copy into the folder, which gains nothing if anything fails."""
-    container = api_container(docker, project)
+    running = containers(docker, project, "api", "--filter", "status=running")
+    if not running:
+        raise ToolError(f"Ataraxia is not running: Compose project {project} has no running API")
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    handle, name = tempfile.mkstemp(dir=folder, prefix=".ataraxia-", suffix=".partial")
-    partial = Path(name)
-    try:
-        with os.fdopen(handle, "wb") as file:
-            docker("exec", container, "sh", "-c", SEND_COPY, stdout=file, timeout=TRANSFER_SECONDS)
-            file.flush()
-            os.fsync(file.fileno())
+    copy = folder / now.strftime(NAME)
+    with partial_file(folder) as partial:
+        fetch(docker, running[0], partial)
         contents = check(partial)
-        copy = folder / now.strftime(NAME)
         os.replace(partial, copy)
-    finally:
-        partial.unlink(missing_ok=True)
     return copy, contents
 
 
 def copies(folder: Path) -> Iterator[tuple[datetime, Path]]:
     """The copies in a folder, told from other files by their names."""
     for path in sorted(folder.iterdir()):
-        with suppress(ValueError):
-            yield datetime.strptime(path.name, NAME).replace(tzinfo=timezone.utc), path
+        for name in (NAME, KEPT_NAME):
+            with suppress(ValueError):
+                yield datetime.strptime(path.name, name).replace(tzinfo=timezone.utc), path
+
+
+def remove(path: Path) -> str:
+    """Remove a file if that is possible; say what happened."""
+    try:
+        path.unlink()
+    except OSError as error:
+        return f"Kept {path.name}: {error}"
+    return f"Removed {path.name}"
 
 
 def remove_old(folder: Path, new: Contents, before: datetime) -> Iterator[str]:
@@ -187,21 +215,20 @@ def remove_old(folder: Path, new: Contents, before: datetime) -> Iterator[str]:
         try:
             old = check(path)
         except ToolError as error:
-            yield f"Kept an old copy: {error}"
+            yield f"Kept {path.name}: {error}"
             continue
         if old.lessons > new.lessons or old.events > new.events:
             yield f"Kept {path.name}: it holds more lessons or events than the new copy"
-            continue
-        path.unlink()
-        yield f"Removed {path.name}"
+        else:
+            yield remove(path)
 
 
-def clear_leftovers(folder: Path, now: datetime) -> None:
-    """Remove what a run that was killed left behind, but not another run's work."""
+def remove_leftovers(folder: Path, before: datetime) -> Iterator[str]:
+    """Remove what runs that were killed before that time left; say what happened."""
     for partial in folder.glob(".ataraxia-*.partial"):
         with suppress(FileNotFoundError):
-            if partial.stat().st_mtime < (now - timedelta(days=1)).timestamp():
-                partial.unlink()
+            if partial.stat().st_mtime < before.timestamp():
+                yield remove(partial)
 
 
 def at_least(minimum: int) -> Callable[[str], int]:
@@ -269,14 +296,29 @@ def main(
     print(copy, flush=True)
     print(contents, file=sys.stderr)
     now = clock()
-    clear_leftovers(options.folder, now)
-    for line in remove_old(options.folder, contents, now - timedelta(days=options.keep_days)):
+    for line in (
+        *remove_old(options.folder, contents, now - timedelta(days=options.keep_days)),
+        # A younger one may belong to a run that is still going.
+        *remove_leftovers(options.folder, now - timedelta(days=1)),
+    ):
         print(line, file=sys.stderr)
     return 0
 
 
+def run(tool: Callable[[], int]) -> NoReturn:
+    """Run a tool and exit with its code; when stopped, leave through its `finally`s."""
+    stops = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+
+    def leave(number: int, _: object) -> None:
+        # Once is enough: a second Ctrl-C must not cut the cleanup short.
+        for stop in stops:
+            signal.signal(stop, signal.SIG_IGN)
+        sys.exit(128 + number)
+
+    for stop in stops:
+        signal.signal(stop, leave)
+    sys.exit(tool())
+
+
 if __name__ == "__main__":
-    # Leave through `finally` when stopped, so that nothing half-made stays behind.
-    for stop in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(stop, lambda number, _: sys.exit(128 + number))
-    sys.exit(main())
+    run(main)
