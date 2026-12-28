@@ -1,5 +1,6 @@
 """Putting a copy of the database back: scripts/restore.py with Docker faked."""
 
+import itertools
 import shutil
 import sqlite3
 import stat
@@ -114,17 +115,30 @@ def test_a_copy_that_arrives_cut_short_changes_nothing(
     assert docker.states == {"api": "running", "worker": "running"}
 
 
-@pytest.mark.parametrize("command", ["stop", "run"])
-def test_a_tool_that_is_stopped_leaves_the_app_running(
-    command: str, docker: FakeDocker, copy: Path
+def test_interrupted_at_any_moment_it_leaves_the_app_running(
+    docker: FakeDocker, copy: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Docker finishes what it was told, so the tool must wait for it or end it."""
-    before = rows(docker.live)
-    docker.interrupted = command
-    with pytest.raises(SystemExit):
-        run(docker, copy)
-    assert docker.states == {"api": "running", "worker": "running"}
-    assert rows(docker.live) == before
+    """Tried at every Docker command: the database is whole, and the earlier one is where
+    the tool said."""
+    before, wanted = rows(docker.live), rows(copy)
+    volume = shutil.copytree(docker.data, tmp_path / "volume-before")
+    beside, inside = copy.parent / KEPT, docker.data / "backups" / KEPT
+    for moment in itertools.count(1):
+        docker.calls, docker.interrupted_at = 0, moment
+        try:
+            assert run(docker, copy) == 0
+            break  # There was no such moment any more.
+        except SystemExit:
+            assert docker.states == {"api": "running", "worker": "running"}, moment
+        printed, held = capsys.readouterr().out, rows(docker.live)
+        assert held in (before, wanted), moment
+        if held == wanted:
+            assert rows(beside if beside.exists() else inside) == before, moment
+            assert str(beside) in printed or f"/data/backups/{KEPT}" in printed, moment
+        beside.unlink(missing_ok=True)
+        shutil.rmtree(docker.data)
+        shutil.copytree(volume, docker.data)
+    assert moment > 15
 
 
 def test_what_a_killed_restore_left_is_cleared(docker: FakeDocker, copy: Path) -> None:
@@ -150,6 +164,21 @@ def test_the_kept_file_has_what_the_log_still_held(docker: FakeDocker, copy: Pat
     assert len(rows(docker.live)["activity_events"]) == before
 
 
+def test_a_log_without_its_database_does_not_reach_the_copy(docker: FakeDocker, copy: Path) -> None:
+    """SQLite would apply it to whatever database has the name."""
+    with closing(sqlite3.connect(docker.live)) as reader:
+        reader.execute("SELECT count(*) FROM lessons").fetchone()
+        with closing(sqlite3.connect(docker.live)) as writer, writer:
+            writer.execute("UPDATE lessons SET hook = 'from the old log'")
+        log = (docker.data / "ataraxia.db-wal").read_bytes()
+    docker.live.unlink()
+    (docker.data / "ataraxia.db-wal").write_bytes(log)
+    docker.states = {"api": "exited", "worker": "exited"}
+    wanted = rows(copy)
+    assert run(docker, copy) == 0
+    assert rows(docker.live) == wanted
+
+
 def test_a_damaged_database_can_be_replaced_and_stays_in_the_volume(
     docker: FakeDocker, copy: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -170,7 +199,7 @@ def test_an_empty_volume_has_nothing_to_keep(
     assert run(docker, copy) == 0
     assert rows(docker.live) == rows(copy)
     assert names(copy.parent) == [copy.name]
-    assert "before-restore" not in capsys.readouterr().out
+    assert "is kept as" not in capsys.readouterr().out
 
 
 def test_rows_missing_afterwards_are_reported(
@@ -188,13 +217,14 @@ def test_rows_missing_afterwards_are_reported(
     assert docker.states == {"api": "running", "worker": "running"}
 
 
+@pytest.mark.parametrize("service", ["api", "worker"])
 def test_an_app_that_does_not_come_back_is_reported(
-    docker: FakeDocker, copy: Path, capsys: pytest.CaptureFixture[str]
+    service: str, docker: FakeDocker, copy: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    docker.after_start = lambda: docker.health.update(api=["starting"])
+    docker.after_start = lambda: docker.health.update({service: ["starting"]})
     assert run(docker, copy) == 1
     printed = capsys.readouterr()
-    assert "did not become healthy" in printed.err
+    assert "did not become healthy" in printed.err and f"{service}-container" in printed.err
     assert str(copy.parent / KEPT) in printed.out
     assert docker.states == {"api": "running", "worker": "running"}
 

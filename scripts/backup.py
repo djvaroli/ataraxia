@@ -52,6 +52,10 @@ class ToolError(Exception):
     """A failure to report in one line, without a traceback."""
 
 
+class NotRunning(ToolError):
+    """Docker or the app is not running: the one failure that waiting can end."""
+
+
 class Docker(Protocol):
     """Runs one Docker command, such as `docker("ps", "--quiet")`, and returns its output."""
 
@@ -80,7 +84,7 @@ def run_docker(
             timeout=timeout,
         )
     except FileNotFoundError:
-        raise ToolError("Docker is not installed, or `docker` is not on the PATH") from None
+        raise FileNotFoundError("Docker is not installed, or `docker` is not on the PATH") from None
     except subprocess.TimeoutExpired:
         raise ToolError(f"Docker did not answer within {timeout:g} seconds") from None
     if done.returncode != 0:
@@ -155,7 +159,7 @@ def containers(docker: Docker, project: str, service: str, *options: str) -> lis
     try:
         return docker("ps", "--quiet", *filters, *options).split()
     except ToolError as error:
-        raise ToolError(f"Docker is not running or cannot be reached: {error}") from error
+        raise NotRunning(f"Docker is not running or cannot be reached: {error}") from error
 
 
 def fetch(docker: Docker, api: str, target: Path) -> None:
@@ -181,7 +185,7 @@ def make_copy(docker: Docker, project: str, folder: Path, now: datetime) -> tupl
     """Bring a checked copy into the folder, which gains nothing if anything fails."""
     running = containers(docker, project, "api", "--filter", "status=running")
     if not running:
-        raise ToolError(f"Ataraxia is not running: Compose project {project} has no running API")
+        raise NotRunning(f"Ataraxia is not running: Compose project {project} has no running API")
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     copy = folder / now.strftime(NAME)
     with partial_file(folder) as partial:
@@ -232,12 +236,12 @@ def remove_leftovers(folder: Path, before: datetime) -> Iterator[str]:
                 yield remove(partial)
 
 
-def at_least(minimum: int) -> Callable[[str], int]:
-    """An argument type: a whole number that is not below the minimum."""
+def between(low: int, high: int) -> Callable[[str], int]:
+    """An argument type: a whole number within these limits."""
 
     def number(text: str) -> int:
-        if not text.isdecimal() or int(text) < minimum:
-            raise argparse.ArgumentTypeError(f"{text!r} is not a whole number from {minimum} up")
+        if not text.isdecimal() or not low <= int(text) <= high:
+            raise argparse.ArgumentTypeError(f"{text!r} is not a whole number from {low} to {high}")
         return int(text)
 
     return number
@@ -253,17 +257,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--keep-days",
-        type=at_least(1),
+        type=between(1, 3650),
         default=30,
         metavar="DAYS",
         help="remove copies older than this (default: %(default)s)",
     )
     parser.add_argument(
         "--wait",
-        type=at_least(0),
+        type=between(0, 1440),
         default=0,
         metavar="MINUTES",
-        help="keep trying this long, for example while Docker starts (default: %(default)s)",
+        help="how long to wait for Docker and the app to run (default: %(default)s)",
     )
     return parser
 
@@ -287,7 +291,7 @@ def main(
             copy, contents = make_copy(docker, options.project, options.folder, clock())
             break
         except (ToolError, OSError) as error:
-            if clock() >= give_up:
+            if not isinstance(error, NotRunning) or clock() >= give_up:
                 print(f"error: {error}", file=sys.stderr)
                 return 1
             if not waiting:

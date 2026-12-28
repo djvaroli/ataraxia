@@ -51,16 +51,17 @@ class FakeDocker:
         self.scaled: str | None = None  # a service with a second container
         self.log: list[str] = []  # what was stopped and started
         # Raised by the next commands, one each, before Docker "answers" again.
-        self.outages: list[ToolError] = []
+        self.outages: list[Exception] = []
         # What the API container sends instead of the copy it was asked for.
         self.sent: bytes | None = None
         # Whether that copy comes from the app's own command, which takes a while to start.
         self.runs_the_app = False
         # Loses the second half of what is sent to a container that may change the volume.
         self.cuts_input = False
-        # The command, "stop" or "run", during which someone stops the tool. Docker itself
-        # goes on: the container is still stopping, or still changing the volume.
-        self.interrupted: str | None = None
+        # During which command, counted from 1, someone stops the tool. Docker itself goes
+        # on: a container may still be stopping, or a helper still changing the volume.
+        self.interrupted_at = 0
+        self.calls = 0
         self.still_changing: set[str] = set()
         self.after_start: Callable[[], None] = lambda: None
         self.health: dict[str, list[str]] = {}
@@ -75,6 +76,13 @@ class FakeDocker:
         if self.outages:
             raise self.outages.pop(0)
         command, *rest = args
+        self.calls += 1
+        if self.calls == self.interrupted_at:
+            if command == "stop":
+                self.states[rest[0].removesuffix("-container")] = "stopping"
+            if command == "run" and "api-container" in rest:
+                self.still_changing.add(rest[rest.index("--name") + 1])
+            raise SystemExit(143)
         if command == "ps":
             return self._ps(rest)
         if command == "exec":
@@ -132,10 +140,6 @@ class FakeDocker:
             return output
         assert volumes == "api-container"
         assert set(self.states.values()) == {"exited"}, "the volume was changed under the app"
-        if self.interrupted == "run":
-            self.interrupted = None
-            self.still_changing.add(options[options.index("--name") + 1])
-            raise SystemExit(143)
         if self.cuts_input and stdin is not None:
             half = self.temporary / "half"
             content = stdin.read()
@@ -154,10 +158,6 @@ class FakeDocker:
 
     def _switch(self, command: str, service: str) -> None:
         self.log.append(f"{command} {service}")
-        if command == "stop" and self.interrupted == "stop":
-            self.interrupted = None
-            self.states[service] = "stopping"
-            raise SystemExit(143)
         if command == "stop" or self.states[service] == "stopping":
             # Starting a container that is still stopping does nothing.
             self.states[service] = "exited"

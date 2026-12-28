@@ -63,6 +63,9 @@ with tempfile.TemporaryDirectory() as folder:
     sys.stdout.buffer.write(copy.read_bytes())
 """
 
+# Where the swap puts the earlier database, for as long as it is in the volume.
+KEPT_INSIDE = "/data/backups"
+
 # Copy in; $1 is its SHA-256 and $2 the name for the earlier database, printed if there was
 # one. The database's name always leads to a whole file: the old one, then the new one.
 SWAP = """
@@ -76,16 +79,17 @@ if ! echo "$1  $new" | sha256sum --check --status; then
   echo "The copy did not arrive whole" >&2
   exit 1
 fi
+mkdir -p backups
 if [ -e ataraxia.db ]; then
   # Take in what the write-ahead log still holds. A damaged database stays as it is.
   python -m sqlite3 ataraxia.db "PRAGMA journal_mode = DELETE" > /dev/null 2>&1 || true
-  mkdir -p backups
   cp ataraxia.db "backups/$2"
-  for end in -wal -shm; do
-    [ ! -e "ataraxia.db$end" ] || mv "ataraxia.db$end" "backups/$2$end"
-  done
   echo "$2"
 fi
+# SQLite would apply a log that stayed behind to the new database.
+for end in -wal -shm -journal; do
+  [ ! -e "ataraxia.db$end" ] || mv "ataraxia.db$end" "backups/$2$end"
+done
 mv "$new" ataraxia.db
 """
 
@@ -146,10 +150,19 @@ class App:
             self.docker("stop", container)
             yield
         finally:
-            # A stop that was interrupted goes on, and would take an early start with it.
-            with suppress(ToolError):
-                self.docker("stop", container)
-            self.docker("start", container)
+            try:
+                self.start_again(container)
+            except SystemExit:
+                # Someone stopped the tool at this very moment. `run` lets that happen only
+                # once, so this time the container does start.
+                self.start_again(container)
+                raise
+
+    def start_again(self, container: str) -> None:
+        # A stop that was interrupted goes on, and would take an early start with it.
+        with suppress(ToolError):
+            self.docker("stop", container)
+        self.docker("start", container)
 
     def wait_until_healthy(self, container: str, sleep: Callable[[float], None]) -> None:
         for _ in range(HEALTHY_SECONDS):
@@ -195,7 +208,7 @@ def swap(app: App, copy: Path, kept: str) -> bool:
 
 def bring_out(app: App, kept: str, folder: Path) -> str:
     """Move the earlier database out of the volume into the folder; say where it is."""
-    inside = f"/data/backups/{kept}"
+    inside = f"{KEPT_INSIDE}/{kept}"
     try:
         with partial_file(folder) as partial:
             with partial.open("wb") as file:
@@ -218,6 +231,10 @@ def restore(app: App, copy: Path, kept: str, dry_run: bool, sleep: Callable[[flo
     if dry_run:
         print("This was a dry run; nothing was changed.")
         return
+    print(
+        "Replacing the database. An earlier one goes first to the app's volume, as"
+        f" {KEPT_INSIDE}/{kept}, and then beside the copy."
+    )
     with app.stopped(app.worker):
         with app.stopped(app.api):
             if swap(app, copy, kept):

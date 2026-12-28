@@ -97,8 +97,8 @@ On a new computer, start the app first, then restore into it.
 ### Every day, on macOS
 
 `infra/local.ataraxia.backup.plist` makes a copy at noon, or when the Mac wakes if it
-slept at noon, and at every login. If Docker is not running it keeps trying for ten
-hours. When no copy could be made it shows a notification; the reason is in
+slept at noon, and at every login. If Docker or the app is not running, it waits for them
+for up to ten hours. When a copy cannot be made it shows a notification; the reason is in
 `~/Library/Logs/ataraxia-backup.log`.
 
 macOS keeps background programs out of folders such as Desktop, so the schedule runs its

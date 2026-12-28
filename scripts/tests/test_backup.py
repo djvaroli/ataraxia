@@ -229,6 +229,24 @@ def test_waits_until_the_app_can_be_reached(docker: FakeDocker, tmp_path: Path) 
     assert names(tmp_path / "copies") == ["ataraxia-2026-12-28T091700Z.db"]
 
 
+@pytest.mark.parametrize("lasting", ["damaged database", "no docker command", "no folder"])
+def test_does_not_wait_for_what_waiting_cannot_change(
+    lasting: str, docker: FakeDocker, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The daily schedule tells the owner about a failure only when the tool ends."""
+    folder = tmp_path / "copies"
+    if lasting == "damaged database":
+        docker.sent = b"damaged" * 1000
+    elif lasting == "no docker command":
+        docker.outages = [FileNotFoundError("Docker is not installed")]
+    else:
+        folder.write_text("a file with the name of the folder")
+    clock = Clock()
+    assert run(docker, folder, "--wait", "600", clock=clock) == 1
+    assert clock.pauses == []
+    assert len(capsys.readouterr().err.splitlines()) == 1
+
+
 def test_gives_up_when_the_wait_is_over(
     docker: FakeDocker, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -268,11 +286,15 @@ def test_clears_what_a_killed_run_left_in_the_container(docker: FakeDocker, tmp_
     assert names(docker.temporary) == [in_use.name]
 
 
-@pytest.mark.parametrize("options", [["--keep-days", "0"], ["--wait", "-1"], ["--keep-days", "x"]])
+@pytest.mark.parametrize(
+    "options",
+    [["--keep-days", "0"], ["--keep-days", "x"], ["--keep-days", "1000000"], ["--wait", "-1"]],
+)
 def test_usage_errors(options: list[str], docker: FakeDocker, tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as stopped:
         run(docker, tmp_path / "copies", *options)
     assert stopped.value.code == 2
+    assert names(tmp_path / "copies") == []
 
 
 @pytest.fixture
@@ -368,7 +390,7 @@ def test_docker_failure_without_a_message(docker_command: Path) -> None:
 
 
 def test_docker_not_installed(docker_command: Path) -> None:
-    with pytest.raises(ToolError, match="not installed"):
+    with pytest.raises(FileNotFoundError, match="not installed"):
         backup.run_docker("ps")
 
 
