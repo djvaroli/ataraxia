@@ -89,7 +89,7 @@ unimplemented. Do not mistake the proposed layout for working software.
 
 Preserve the project's personal-use scope: one manually provisioned Firebase
 account, modular application code, focused unit tests, and a few Docker integration
-checks. GCP backups are deferred during development and required before regular use.
+checks. On the VM, a daily copy must leave the host before regular use.
 Ataraxia's resources and credentials are separate from Osmy. Consult the current
 design rather than importing configuration or procedures from another repository.
 

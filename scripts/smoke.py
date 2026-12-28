@@ -7,6 +7,8 @@ import os
 import re
 import socket
 import subprocess
+import sys
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -79,7 +81,7 @@ def check_lesson_flow(base: str) -> str:
         current = api(base, f"/api/v1/jobs/{job['id']}")
         assert isinstance(current, dict) and current["status"] != "failed", current
         prepared.update(current)
-        return current["status"] == "succeeded"
+        return bool(current["status"] == "succeeded")
 
     wait_for(ready, "the lesson to be prepared")
     lesson = api(base, f"/api/v1/lessons/{prepared['lesson_id']}")
@@ -117,6 +119,29 @@ def stored_question(base: str, lesson_id: str) -> dict[str, object]:
     question = notes[0]["messages"][0]["question"]
     assert isinstance(question, dict), notes
     return question
+
+
+def host_tool(name: str, *args: str) -> str:
+    """Run a tool that works on this stack from outside; return what it prints."""
+    command = [sys.executable, str(ROOT / "scripts" / name), *args, "--project", PROJECT]
+    return subprocess.run(command, check=True, text=True, stdout=subprocess.PIPE).stdout.strip()
+
+
+def check_backup_and_restore(base: str, lesson_id: str) -> None:
+    """Copy the database out, delete the note, and get it back with its answer."""
+    notes = f"/api/v1/lessons/{lesson_id}/notes"
+    host = {"Host": "localhost:" + base.rsplit(":", 1)[1]}
+    with tempfile.TemporaryDirectory() as folder:
+        copy = host_tool("backup.py", folder)
+        [note] = json.loads(request(base, notes, headers=host)[1])
+        gone = request(base, f"/api/v1/notes/{note['id']}", method="DELETE", headers=host)
+        assert gone[0] == 204, gone
+        host_tool("restore.py", copy, "--dry-run")
+        assert api(base, notes) == [], "The dry run brought the note back"
+        host_tool("restore.py", copy)
+        wait_ready(base)
+        assert stored_question(base, lesson_id)["answer_markdown"]
+        assert len(list(Path(folder).glob("*-before-restore.db"))) == 1
 
 
 def status(base: str, path: str) -> int:
@@ -188,9 +213,7 @@ def wait_ready(base: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--dev", action="store_true", help="also use the development override"
-    )
+    parser.add_argument("--dev", action="store_true", help="also use the development override")
     args = parser.parse_args()
     if args.dev:
         COMPOSE.extend(["-f", str(ROOT / "compose.dev.yaml")])
@@ -218,6 +241,8 @@ def main() -> None:
         print("Lesson prepared and read through nginx; forged Host refused", flush=True)
         check_note_flow(base, lesson_id)
         print("Question about a passage answered by the worker", flush=True)
+        check_backup_and_restore(base, lesson_id)
+        print("Deleted note restored from a copy, with its answer", flush=True)
         for service in ("frontend", "api", "worker"):
             container = compose("ps", "--quiet", service)
             ports = subprocess.check_output(
@@ -262,13 +287,13 @@ def main() -> None:
         wait_for(lambda: status(base, "/") == 200, "frontend through nginx")
         print("nginx recovered after upstream recreation", flush=True)
     except BaseException:
-        subprocess.run(
-            COMPOSE + ["logs", "--no-color", "--tail", "60"], env=ENV, check=False
-        )
+        subprocess.run(COMPOSE + ["logs", "--no-color", "--tail", "60"], env=ENV, check=False)
         raise
     finally:
         subprocess.run(
-            COMPOSE + ["down", "--volumes", "--remove-orphans"], env=ENV, check=True
+            COMPOSE + ["down", "--volumes", "--remove-orphans", "--rmi", "local"],
+            env=ENV,
+            check=True,
         )
 
 

@@ -132,6 +132,21 @@ same lessons and events. See [deployment](deployment.md).
   runs only while a question is waiting.
 - Today shows one note from an earlier day, the same one all day.
 
+### B01 Daily copy and restore
+
+- A copy is made while the app runs, checked (integrity, schema version, row counts), and
+  named only when it is good. When Docker or the app is not running, the tool says so,
+  exits 1, and leaves no file; an interrupted run leaves none either.
+- Copies older than 30 days are removed, but never the newest good one, nor one that
+  holds more lessons or events than it.
+- A restore checks and upgrades the copy before anything stops, keeps the earlier database
+  as a file, and compares row counts at the end. Its dry run changes nothing. Interrupted
+  at any moment, it leaves the app running with the old database or the new one, whole.
+- A real copy restored into an empty volume, under another project name and port, has the
+  same lessons, notes, messages, answers, and events.
+- The macOS schedule makes a copy every day, also when the Mac slept at that hour. It is
+  installed only after the owner has chosen where the copies go.
+
 ## Test strategy
 
 | Layer | What it covers |
@@ -141,7 +156,8 @@ same lessons and events. See [deployment](deployment.md).
 | Adapter unit tests | SQLite repositories against a temporary file; token verification with test keys; CLI result classification from recorded JSON samples; Wikipedia response parsing |
 | API tests | Auth policy, validation and error mapping, a full request → worker step → read flow with fakes |
 | Frontend tests | Today states, reader actions, finding passages in changed text, notes, Library and Notes filters, settings form, with a fake API |
-| Smoke check | Real Compose stack with the fake generator: routing, private ports, persistence across recreation, a lesson prepared and a question answered end to end |
+| Host tool tests | Backup and restore against a stand-in for Docker that runs the real in-container commands on temporary files; the macOS schedule's program in a temporary home folder |
+| Smoke check | Real Compose stack with the fake generator: routing, private ports, persistence across recreation, a lesson prepared and a question answered end to end, a deleted note restored from a copy |
 
 No unit test touches the network, Docker, Firebase, or Claude. CI runs `scripts/check`
 and `scripts/smoke.py`; neither needs credentials.
@@ -153,5 +169,6 @@ and `scripts/smoke.py`; neither needs credentials.
 | Firebase project and owner account | Dedicated project, email/password only, sign-up disabled | Phone use (L06); local mode works without it |
 | VM provider and size | Any small Linux VM with 1–2 GB RAM | L06 |
 | Private network | Tailscale with HTTPS | L06 |
-| Backup destination | A private bucket or a second machine reachable over Tailscale | L06, before regular use |
+| Folder for the daily copies | One that is synced, such as iCloud Drive: it also covers losing the Mac | Installing the schedule (B01) |
+| Where the VM's copies go | A private bucket or a second machine reachable over Tailscale | L06, before regular use |
 | Claude model | `opus` for lessons; `claude-opus-5-5` with high effort for answers | Can change any time in `.env` |

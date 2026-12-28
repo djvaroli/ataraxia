@@ -3,6 +3,7 @@
 The plan for running Ataraxia on a small VM and reading it on a phone, so that only
 the owner can reach the app or the machine. This is the L06 design; the step-by-step
 runbook is completed when L06 is implemented. Nothing here is provisioned yet.
+[Backups](#backups) already work for the app on the owner's own computer.
 
 ## Shape
 
@@ -57,13 +58,93 @@ sign-in (the API refuses forwarded requests in that mode, but do not rely on it)
 
 ## Backups
 
-Required before trusting the app with months of history. The backup command from
-L03 (`python -m ataraxia.tools backup`) uses SQLite's online backup to write a
-consistent copy; the same file moves local history to the VM. A daily timer then
-sends a copy off the VM: to a private cloud bucket with a
-dedicated write-only credential, or over Tailscale to another of the owner's machines.
-Keep 30 days. A restore drill (copy into an empty volume, start the stack, compare
-lesson and event counts) must pass once before regular use.
+Lessons can be written again; notes cannot. So copies of the database are kept outside the
+Docker volume, each for 30 days. None is made by itself until the
+[schedule](#every-day-on-macos) is installed. Both tools below need only Docker and
+Python 3, have `--help`, and exit 1 with the reason when something fails.
+
+### Make a copy
+
+```sh
+python3 scripts/backup.py data/backups
+```
+
+The app must be running. The tool has it write a copy with SQLite's online backup, checks
+the copy (integrity, schema version, row counts), and names it `ataraxia-<UTC time>.db`
+only when it is good. Then it removes copies older than 30 days, except any that holds
+more lessons or events than the new one: the app never deletes those, so that copy has
+something the new one lost.
+
+A copy holds everything except `.env` and the Claude login. Only your user can read it,
+but it is not encrypted. A note you delete stays in the older copies until they expire.
+
+### Put a copy back
+
+```sh
+python3 scripts/restore.py data/backups/ataraxia-2026-12-28T200000Z.db --project ataraxia --dry-run
+python3 scripts/restore.py data/backups/ataraxia-2026-12-28T200000Z.db --project ataraxia
+```
+
+The dry run checks the copy, has the app's own code open and upgrade it in a throwaway
+container, and shows what the app holds now and what the copy would bring. The second
+command does the same, then stops the app, changes the database, starts the app again,
+and compares the row counts. The database from before is kept beside the copy as
+`ataraxia-<UTC time>-before-restore.db`; to undo the restore, put that one back. If you
+interrupt the command, the app starts again with one of the two databases, and the earlier
+one may still be in the volume, in `/data/backups`.
+
+On a new computer, start the app first, then restore into it.
+
+### Every day, on macOS
+
+`infra/local.ataraxia.backup.plist` makes a copy at noon, or when the Mac wakes if it
+slept at noon, and at every login. If Docker or the app is not running, it waits for them
+for up to ten hours. When a copy cannot be made it shows a notification; the reason is in
+`~/Library/Logs/ataraxia-backup.log`.
+
+macOS keeps background programs out of folders such as Desktop, so the schedule runs its
+own copy of the tool. To install it:
+
+```sh
+mkdir -p ~/Library/Application\ Support/Ataraxia ~/Library/LaunchAgents
+cp scripts/backup.py ~/Library/Application\ Support/Ataraxia/
+cp infra/local.ataraxia.backup.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.ataraxia.backup.plist
+```
+
+The last command also makes the first copy. Copies go to
+`~/Library/Application Support/Ataraxia/backups`; for another folder, change the
+`copies=` line in the installed file before that command. A folder that is synced, for
+example `$HOME/Library/Mobile Documents/com~apple~CloudDocs/Ataraxia` in iCloud Drive,
+also covers losing the Mac, and puts your notes, readable, in that account. macOS may ask
+once whether the schedule may use it. Check that the first copy arrived; if it did not,
+the log says why.
+
+To uninstall it, or before installing a changed version (the copies stay):
+
+```sh
+launchctl bootout gui/$(id -u)/local.ataraxia.backup
+rm ~/Library/LaunchAgents/local.ataraxia.backup.plist
+```
+
+### Try a restore
+
+Do this after changing the tools: put a real copy into an empty app with its own name and
+port, look at it, and remove it again. Without `ATARAXIA_GENERATOR=fake` the trial app
+would write lessons on your Claude subscription.
+
+```sh
+ATARAXIA_HTTP_PORT=8099 ATARAXIA_GENERATOR=fake docker compose -p ataraxia-trial -f compose.yaml -f compose.dev.yaml up --build --detach --wait
+python3 scripts/restore.py data/backups/ataraxia-2026-12-28T200000Z.db --project ataraxia-trial
+open http://localhost:8099
+docker compose -p ataraxia-trial -f compose.yaml -f compose.dev.yaml down --volumes --rmi local
+```
+
+### On the VM
+
+The same tools work there with a daily timer, and a copy also moves local history to the
+VM. Copies must then leave the VM too: to a private cloud bucket with a dedicated
+write-only credential, or over Tailscale to another of the owner's machines.
 
 ## Updating
 

@@ -5,10 +5,14 @@ services:
     build:
       context: ./backend
       target: development
+    # The tools that run on the host are held to the same checks.
+    volumes:
+      - ./scripts:/app/scripts:ro
+      - ./infra:/app/infra:ro
     command:
       - sh
       - -ec
-      - ruff format --check . && ruff check . && mypy src tests && pytest -q
+      - ruff format --check . && ruff check . && mypy src tests scripts && pytest -q tests scripts
   frontend-check:
     profiles: [check]
     build:

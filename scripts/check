@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 task_project="ataraxia-check-$(date +%s)-$$"
 compose=(docker compose --project-name "$task_project" -f compose.yaml -f compose.check.yaml --profile check)
-trap '"${compose[@]}" down --volumes --remove-orphans' EXIT
+trap '"${compose[@]}" down --volumes --remove-orphans --rmi local' EXIT
 "${compose[@]}" run --build --rm --no-deps backend-check
 "${compose[@]}" run --build --rm --no-deps frontend-check
 

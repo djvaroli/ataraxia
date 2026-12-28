@@ -20,6 +20,10 @@ build-backend = "hatchling.build"
 target-version = "py312"
 line-length = 100
 
+# The daily schedule runs this file with whichever Python 3 launchd finds on the Mac.
+[tool.ruff.per-file-target-version]
+"scripts/backup.py" = "py39"
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ASYNC"]
 
@@ -29,6 +33,8 @@ strict = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# scripts/ is mounted by compose.check.yaml; its tests use the backend's builders.
+pythonpath = ["scripts", "tests/unit"]
 asyncio_mode = "auto"
 
 [dependency-groups]

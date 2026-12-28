@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- A daily copy of the database on macOS. docs/deployment.md says how to install it. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>local.ataraxia.backup</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>
+      copies="$HOME/Library/Application Support/Ataraxia/backups"
+
+      exec >> "$HOME/Library/Logs/ataraxia-backup.log" 2>&amp;1
+      date
+      # Ten hours, because Docker may be started later in the day.
+      python3 "$HOME/Library/Application Support/Ataraxia/backup.py" "$copies" --wait 600 || {
+        osascript -e 'display notification "The reason is in Library/Logs/ataraxia-backup.log" with title "Ataraxia: no backup was made"'
+        exit 1
+      }
+    </string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <!-- At noon, or at wake if the Mac was asleep; and at login, in case it was off. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>12</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <!-- Without this, old copies that iCloud took off the disk cannot be read, so they stay. -->
+  <key>MaterializeDatalessFiles</key>
+  <true/>
+</dict>
+</plist>

@@ -212,7 +212,8 @@ or lost report costs at most 30 seconds and never double-counts.
 - The SQLite file can be queried directly with
   `docker compose exec api python -m sqlite3 /data/ataraxia.db`.
 - `docker compose exec api python -m ataraxia.tools backup /data/backups/<name>.db`
-  writes a consistent copy with SQLite's online backup.
+  writes a consistent copy with SQLite's online backup; `scripts/backup.py` brings one
+  [out of Docker](deployment.md#backups).
 
 This is how a Claude session reads the data: in a terminal on the machine running
 the app (over SSH for the VM), not through the browser-authenticated API. These are
