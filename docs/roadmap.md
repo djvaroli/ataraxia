@@ -8,10 +8,10 @@ Product rules live in [product](product.md); acceptance lives in
 On 24 November 2026 the owner moved lessons ahead of habits. Habit items A02–A09 are
 superseded by the L-series below; the habit design remains in Git history for later.
 
-Status, 28 December 2026: L01–L05 (stacks #16 and #19), N01–N04 (stack #30), and the
-backup and restore tools (B01) are merged, and the owner reads daily lessons from the app
-running locally in Docker. The daily backup starts once the owner has chosen a folder for
-the copies. Next: editing lessons (E01), then L06 (VM, Tailscale, Firebase).
+Status, 28 December 2026: L01–L05 (stacks #16 and #19), N01–N04 (stack #30), and B01
+are merged. The owner reads daily lessons from the app running locally in Docker, and a
+copy of the database is made every day. Next: editing lessons (E01), then L06 (VM,
+Tailscale, Firebase).
 
 | Item | Outcome | Depends on | State |
 | --- | --- | --- | --- |
@@ -27,7 +27,7 @@ the copies. Next: editing lessons (E01), then L06 (VM, Tailscale, Firebase).
 | N02 | Claude answers questions about a lesson in their own queue | N01, L04 | Done: [#26](https://github.com/djvaroli/ataraxia/pull/26); real answers verified |
 | N03 | Highlight, note, and ask in the reader, with replies | N02, L05 | Done: [#27](https://github.com/djvaroli/ataraxia/pull/27), [#28](https://github.com/djvaroli/ataraxia/pull/28) |
 | N04 | Notes page, unread mark, and an earlier note on Today | N03 | Done: [#29](https://github.com/djvaroli/ataraxia/pull/29) |
-| B01 | A daily copy of the database is kept outside the Docker volume, with a tested restore; the local part of L06's backup | — | Tools and restore drill done: [#34](https://github.com/djvaroli/ataraxia/pull/34); the schedule waits for the owner's choice of folder |
+| B01 | A daily copy of the database is kept outside the Docker volume, with a tested restore; the local part of L06's backup | — | Done: [#34](https://github.com/djvaroli/ataraxia/pull/34); the daily schedule has run on the owner's Mac since 28 December 2026 |
 | E01 | Edit a lesson, by hand or by asking Claude; notes keep their place | N03 | Planned next |
 
 Later, after a few weeks of use: quizzes and spaced review, recaps from the activity
