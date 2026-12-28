@@ -81,24 +81,29 @@ same lessons and events. See [deployment](deployment.md).
 
 ### N01 Notes storage and API
 
-- A note is created on a passage or on a lesson, with or without a message; a repeated
-  request with the same ID returns the stored note and writes nothing.
-- Plain messages can be added, edited, and deleted; deleting a note removes its text
-  from every table and leaves the activity record without any.
-- `GET /notes` filters by kind, subject, unread, and text, and pages without repeating
-  or skipping notes that have not changed. Search ignores the difference between
-  straight and typographic quotes.
-- Every request body is bounded; every change writes its event in the same transaction.
+- A note is stored on a passage or on a lesson, with or without a message. Repeating a
+  request changes nothing; the same message ID with other words edits it, and an ID
+  already used elsewhere is refused.
+- Messages can be added, edited, and deleted; deleting a note removes its text from
+  every table, and the activity record never holds any.
+- `GET /notes` filters by kind, subject, and text, and pages without repeating or
+  skipping notes that have not changed. Search ignores case, accents, and the
+  difference between straight and typographic quotes.
+- Every request body is bounded; making, writing in, and deleting a note write their
+  events in the same transaction.
 - The migration is additive and keeps every existing row; the export contains notes.
 
 ### N02 Answers from Claude
 
 - A question is answered while a lesson is being written: the two never wait for each
-  other. One open question per note; daily and waiting limits are separate from
-  lessons and hold when notes are deleted.
+  other, checked with real calls. One open question per note.
+- The daily limit is separate from lessons and holds when notes are deleted. A question
+  over it is stored, not refused. Repeating a request is recognized before any limit.
 - Attempts, usage-limit waiting, login failures, and restarts behave as they do for
-  lessons, with wording about the question. An answer for a note deleted meanwhile is
-  dropped without an error.
+  lessons, with wording about the question. An answer to a question deleted meanwhile
+  is dropped without an error.
+- An answer stays with its question whatever is written around it, also after a retry;
+  deleting a question deletes its answer.
 - The CLI call has the lesson call's restrictions plus the configured model and effort,
   no `@` in a prompt can become a file mention, and logs contain no note text.
 - Unit tests use a fake runner; real answers through the CLI are read before merge. The
@@ -112,7 +117,9 @@ same lessons and events. See [deployment](deployment.md).
   a note following moved words, choosing the right one of several repeats, and staying
   by its paragraph with the original passage when the words are gone.
 - A note can be read, continued, edited, and deleted beside the text; an answer appears
-  without a reload; typed text survives a failed save.
+  without a reload, and shows as a dot on the passage when the note is closed.
+- Typed text survives a failed save, leaving the page, and a reload. Deleting written
+  notes asks first.
 - Answers are inert: no HTML, links, or images. Marks change nothing about reading
   time or progress.
 - Works at 360 px wide and beside the text on a wide screen, in both themes, with a
@@ -121,7 +128,7 @@ same lessons and events. See [deployment](deployment.md).
 ### N04 Finding notes again
 
 - The Notes page lists, filters, and searches; a row opens the lesson at the passage.
-- The Notes tab shows a dot while an answer is unread and clears it once read; polling
+- The Notes tab shows a dot while a note is unread and clears it once read; polling
   runs only while a question is waiting.
 - Today shows one note from an earlier day, the same one all day.
 

@@ -10,7 +10,8 @@ superseded by the L-series below; the habit design remains in Git history for la
 
 Status, 27 December 2026: L01–L05 are merged (stacks #16 and #19) and the owner reads
 daily lessons from the app running locally in Docker. In progress: notes (N-series).
-Next: editing lessons (E01), then L06 (VM, Tailscale, Firebase, backups).
+Next: a daily backup (B01), because notes cannot be written again the way lessons can;
+then editing lessons (E01) and L06 (VM, Tailscale, Firebase).
 
 | Item | Outcome | Depends on | State |
 | --- | --- | --- | --- |
@@ -26,7 +27,8 @@ Next: editing lessons (E01), then L06 (VM, Tailscale, Firebase, backups).
 | N02 | Claude answers questions about a lesson in their own queue | N01, L04 | In progress |
 | N03 | Highlight, note, and ask in the reader, with replies | N02, L05 | In progress |
 | N04 | Notes page, unread mark, and an earlier note on Today | N03 | In progress |
-| E01 | Edit a lesson, by hand or by asking Claude; notes keep their place | N03 | Planned next |
+| B01 | A daily copy of the database is kept outside the Docker volume, with a tested restore; the local part of L06's backup | — | Planned next |
+| E01 | Edit a lesson, by hand or by asking Claude; notes keep their place | N03 | Planned |
 
 Later, after a few weeks of use: quizzes and spaced review, recaps from the activity
 record, habit tracking, retrieval-backed lessons. See [product](product.md#later).

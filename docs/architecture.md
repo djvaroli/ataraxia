@@ -112,8 +112,8 @@ UUIDs. There is no owner column: the database belongs to the one owner.
 | `generation_jobs` | Requested work: kind, local date, subject, topic or question, parent lesson, status (queued, running, succeeded, failed), attempts, error code, resulting lesson, timestamps. One daily job per date (unique index). |
 | `generation_calls` | One row per Claude call, inserted before the call: job, local date, duration, outcome, model, reported tokens and cost. Today's rows, minus calls refused for login or usage limits, enforce the daily cap. |
 | `notes` | One row per note: lesson, created and last-activity times, local date, passage (quote, surroundings, position, paragraph; empty for a note on the whole lesson), title, unread mark. See [Notes](notes.md). |
-| `note_messages` | The messages of a note in order: author (owner or Claude), text, created and edited times; Claude's also carry model and prompt version |
-| `note_questions` | The state of each question: status, attempts, error code, answering message, timestamps. One open question per note (unique index). |
+| `note_messages` | The owner's messages in a note, in order: text, created and edited times |
+| `note_questions` | One row per message that asks Claude: status, attempts, error code, answer, model, prompt version, timestamps. One open question per note (unique index). |
 | `answer_calls` | One row per Claude call for a question, like `generation_calls`; enforces the separate daily question limit and outlives a deleted note |
 | `reading_sessions` | One row per reader visit: lesson, client session ID, start time, local date, cumulative seconds, furthest scroll; upserted by periodic reports |
 | `activity_events` | Append-only: sequence ID, UTC time, local date, type, lesson ID, subject, small JSON payload |
@@ -122,9 +122,9 @@ UUIDs. There is no owner column: the database belongs to the one owner.
 Lesson content never changes after it is stored; saving, rating, reading, and
 finishing change `lesson_state` and append events. Publishing a prepared lesson
 (lesson row, state row, job update, event) is one transaction, and so is storing an
-answer (message, question state, title, unread mark, event). Export includes every
-table except internal worker status. Deleting a note removes its messages and question
-state; nothing else is ever deleted.
+answer (question, title, unread mark, event). Export includes every table except
+internal worker status. Only notes and their messages can be deleted, questions with
+their answers.
 
 ## API outline
 
@@ -145,13 +145,14 @@ and return only a status. `GET` requests never start lesson preparation.
 | `GET /lessons/{id}` | Full lesson, state, and thread |
 | `PUT /lessons/{id}/saved`, `/rating`, `/finished`, `/flag` | Set state idempotently; each change appends an event |
 | `POST /lessons/{id}/opened`, `/reading` | Record an open; upsert a reading session's cumulative time and scroll |
-| `GET /lessons/{id}/notes`, `POST /lessons/{id}/notes` | A lesson's notes; create one with a passage, a message, or both, optionally as a question. The client supplies the IDs, so a repeat returns the stored note |
-| `POST /notes/{id}/messages` | Add a message, optionally as a question (409 while one is unanswered) |
-| `PATCH/DELETE /notes/{id}/messages/{message}` | Edit or delete a plain message, or delete a failed question |
+| `GET /lessons/{id}/notes` | A lesson's notes with their messages and answers |
+| `PUT /lessons/{id}/notes/{note}` | Store a note with a passage, a message, or both; a repeat changes nothing |
+| `PUT /notes/{id}/messages/{message}` | Add a message, as a question if asked (409 while another is unanswered), or change a plain one |
+| `DELETE /notes/{id}/messages/{message}`, `DELETE /notes/{id}` | Delete a message with its answer, or the whole note |
 | `POST /notes/{id}/messages/{message}/retry` | Queue a failed question again (202) |
-| `PUT /notes/{id}/seen`, `DELETE /notes/{id}` | Clear the unread mark up to what was loaded; delete the note |
+| `PUT /notes/{id}/seen` | Clear the unread mark, up to what was loaded |
 | `GET /notes` | Notes with their lesson, latest activity first, cursor-paginated; filters: kind, unread, subject, text |
-| `GET /notes/status` | Counts of unread answers and unanswered questions, for the Notes tab |
+| `GET /notes/status` | Counts of unread notes and unanswered questions, for the Notes tab |
 | `POST /activity` | Client events from a short allowlist (app opened) |
 | `GET /progress` | Streaks, totals, per-subject breakdown, recent days |
 | `GET /activity` | Raw events, cursor-paginated, for analysis |
@@ -159,8 +160,8 @@ and return only a status. `GET` requests never start lesson preparation.
 
 Errors use one shape: an application code, a short message, and optional field
 details. 401 is a missing or invalid token, 403 a valid token for someone else, 404 a
-missing record, 409 a disallowed state change, 429 a daily cap or a waiting limit
-(lessons and questions each have their own). Frontend types are generated from FastAPI's OpenAPI schema and checked in CI.
+missing record, 409 a disallowed state change, 429 a daily cap (lessons and questions
+each have their own) or the waiting-lesson limit. Frontend types are generated from FastAPI's OpenAPI schema and checked in CI.
 
 ## Authentication
 
@@ -216,7 +217,7 @@ The goal is that nobody but the owner can read the data or take over the host.
   The owner's topics and questions reach the prompt, and with a question the passage and
   earlier messages of that note; nothing else personal does.
 - **Inputs.** Pydantic validation with length limits on every request body; bounded
-  pagination; daily caps and waiting limits on lessons and questions.
+  pagination; daily caps on lessons and questions.
 - **Secrets.** Only in an untracked `.env` on the host and the Claude login volume;
   never in images, logs, or exports. Logs contain job and note IDs, codes, and timings,
   not tokens, prompts, lesson text, or notes.

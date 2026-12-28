@@ -78,11 +78,11 @@ lesson as a whole, and ask Claude about a passage or the lesson. A note is a sma
 conversation: a question typed after `@ai`, or the one-tap **Explain**, is answered in
 place, and the owner can reply. Claude answers with the lesson and that note in view,
 using the model and effort the owner chose for it. Answers arrive on their own, so the
-owner can keep reading or leave.
+owner can keep reading or leave; a dot shows when one has come.
 
 An answer is short and meant to clear something up. When it opens a bigger subject, the
-owner can turn it into a follow-up lesson. Notes stay with their passage if the text
-is changed later. The design is in [notes](notes.md).
+owner can ask for a follow-up lesson from there. Notes stay with their passage if the
+text is changed later. The design is in [notes](notes.md).
 
 ### Accuracy
 
@@ -99,7 +99,7 @@ Every meaningful action is stored as a timestamped event with the owner's local 
 
 - app opened; lesson requested, prepared, opened, read (time and how far), finished,
   saved or unsaved, rated, flagged, expanded into a follow-up;
-- note made or deleted, message added, question asked and answered;
+- note made or deleted, something written in one, question asked, answered, or failed;
 - settings changed; generation failures.
 
 The record is append-only and never expires. It is available through the API, a
@@ -108,12 +108,13 @@ subject weights and prompts, write weekly or monthly recaps, or point out patter
 in what the owner reads. Events contain lesson IDs and subjects; the only free text
 is the owner's own topic requests, follow-up questions, and notes on flagged lessons.
 What is written in notes stays out of the record, so deleting a note removes its text;
-the export includes notes separately.
+the export includes notes separately. A follow-up lesson asked for from a note is a
+request like any other and keeps its own words.
 
 ## Screens
 
 Bottom navigation: **Today**, **Library**, **Notes**, **Progress**. Settings opens from
-Progress. A dot on Notes means an answer is waiting to be read.
+Progress. A dot on Notes means an answer has arrived and has not been read.
 Wider screens keep the same structure with a centered reading column.
 
 ### Today
@@ -142,8 +143,8 @@ and finished/saved state. Threads are visible as "Part 2 of …".
 ### Notes
 
 Every highlight, note, and question, latest activity first, under the lesson each
-belongs to. Filters: highlights, notes, questions, unread answers, subject, and text
-search. Tapping one opens the lesson at that passage.
+belongs to. Filters: passages only highlighted, notes, questions, unread, subject, and
+text search. Tapping one opens the lesson at that passage.
 
 ### Progress
 
@@ -185,7 +186,8 @@ be added to the phone's home screen; offline reading is deferred.
 - A daily cap on prepared lessons (default 8) protects the owner's Claude usage. The
   morning lesson counts toward it. Reaching it disables new requests until tomorrow.
 - At most three lessons can be waiting at once.
-- Questions have their own limits: 50 a day by default and ten waiting at once.
+- Questions have their own limit, 50 a day by default. A question over it is kept and
+  can be sent again the next day.
 - If Claude's usage limit is reached, the lesson waits and tries again on its own
   every half hour, and the card says so.
 - If preparation fails, the lesson card says why in plain words (Claude is not signed

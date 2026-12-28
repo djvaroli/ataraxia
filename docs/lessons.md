@@ -188,7 +188,7 @@ Server-side changes write their event in the same transaction as the change.
 | `lesson.rated` | Rating changes | rating −1, 0, or 1 |
 | `lesson.flagged` | A problem is reported | note (up to 500 characters) |
 | `note.created` / `note.deleted` | A note is made or deleted | note ID; whether it is on a passage or the lesson |
-| `note.written` | A plain message is added | note and message IDs |
+| `note.written` | A plain message is added (not when one is edited or removed) | note and message IDs |
 | `note.asked` | A question is asked or retried | note and message IDs |
 | `note.answered` / `note.failed` | An answer is stored, or a question fails for good | note and message IDs; model or error code |
 | `settings.updated` | Settings change | changed field names and new values |
