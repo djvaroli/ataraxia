@@ -1,0 +1,73 @@
+/* Nothing here takes up room in the line, so that marking never moves the text. */
+.mark {
+  --tint: 17%;
+  background: color-mix(
+    in srgb,
+    var(--pigment, var(--ink-soft)) var(--tint),
+    transparent
+  );
+  color: inherit;
+  cursor: pointer;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: background-color var(--fast) var(--ease);
+}
+
+.mark:hover {
+  --tint: 26%;
+}
+
+.mark[data-active] {
+  --tint: 36%;
+}
+
+.mark[data-written] {
+  text-decoration: underline;
+  text-decoration-color: var(--pigment, var(--ink-soft));
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.24em;
+}
+
+/* Written but not stored yet. */
+.mark[data-draft] {
+  text-decoration: underline dashed;
+  text-decoration-color: var(--pigment, var(--ink-soft));
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.24em;
+}
+
+/* The line under text does not reach into a formula, so the mark draws its own. */
+.mark:is([data-written], [data-draft]):has(:global(.katex)) {
+  box-shadow: 0 1.5px var(--pigment, var(--ink-soft));
+}
+
+/* A displayed formula is a block, which the inline mark leaves out. */
+.mark :global(.katex-display) {
+  background: inherit;
+  box-shadow: inherit;
+}
+
+.mark[data-unread]::after {
+  content: '';
+  position: absolute;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin: 0.1rem 0 0 0.05rem;
+  border-radius: 50%;
+  background: var(--alert);
+}
+
+/* The passage is gone from the text: a sign at the end of its paragraph. */
+.mark[data-lost] {
+  margin-left: 0.35em;
+  padding: 0 0.3em;
+  border-radius: 2px;
+  text-decoration: none;
+}
+
+.mark[data-lost]::before {
+  content: '¶';
+  font-family: var(--sans);
+  font-size: 0.8em;
+  color: var(--pigment, var(--ink-soft));
+}

@@ -17,6 +17,7 @@ import { SubjectLabel } from '../../components/SubjectLabel';
 import ui from '../../components/ui.module.css';
 import { ApiError, type Lesson, type ReadingReport } from '../../lib/api';
 import { formatMinutes, formatShortDate } from '../../lib/format';
+import type { PartMarks } from '../../lib/marks';
 import { FlagSheet } from './FlagSheet';
 import { LessonBody } from './LessonBody';
 import { LessonEnd } from './LessonEnd';
@@ -25,6 +26,7 @@ import { useReadingReports, useScrollProgress } from './useReading';
 import { useLessonState } from './useLessonState';
 
 const NO_REF: RefObject<HTMLDivElement | null> = { current: null };
+const NO_MARKS: PartMarks = {};
 
 export function LessonPage() {
   const { lessonId = '' } = useParams();
@@ -251,9 +253,13 @@ function LessonView({ lesson }: { lesson: Lesson }) {
           <Plate illustration={first} eager className={styles.frontispiece} />
         )}
         <div ref={bodyRef}>
-          <LessonBody markdown={lesson.body_markdown} illustrations={rest} />
+          <LessonBody
+            markdown={lesson.body_markdown}
+            illustrations={rest}
+            marks={NO_MARKS}
+          />
         </div>
-        <LessonEnd lesson={lesson} />
+        <LessonEnd lesson={lesson} marks={NO_MARKS} />
       </article>
       <FlagSheet
         lesson={lesson}

@@ -23,7 +23,7 @@ async function openLesson(id: string, server = serverWith()) {
 describe('Lesson reader', () => {
   test('renders headings, math, tables, and code, and keeps model output inert', async () => {
     const server = serverWith(
-      '\n\nSee [a source](https://evil.example/x) or https://evil.example/y.\n\n<script>alert(1)</script><b>bold?</b>\n\n![pic](https://evil.example/p.png)\n\nIt\'s "quoted" -- here.',
+      '\n\nSo\n$$e^x$$\n\nIt pays $1,001,000 or $1,000,000.\n\nSee [a source](https://evil.example/x) or https://evil.example/y.\n\n<script>alert(1)</script><b>bold?</b>\n\n![pic](https://evil.example/p.png)\n\nIt\'s "quoted" -- here.',
     );
     const { container } = await openLesson('l-harmonic', server);
 
@@ -36,7 +36,11 @@ describe('Lesson reader', () => {
     expect(
       screen.getByRole('heading', { level: 2, name: 'Oresme’s argument' }),
     ).toBeVisible();
-    expect(container.querySelector('.katex-display')).not.toBeNull();
+    // A formula on a line of its own is displayed; amounts of money are not formulas.
+    expect(
+      [...container.querySelectorAll('.katex-display annotation')].at(-1),
+    ).toHaveTextContent('e^x');
+    expect(screen.getByText('It pays $1,001,000 or $1,000,000.')).toBeVisible();
     expect(screen.getByRole('region', { name: 'Table' })).toContainElement(
       screen.getAllByRole('table')[0],
     );

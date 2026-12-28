@@ -38,6 +38,13 @@ export type LessonRequest =
   | Schemas['TopicRequest'];
 export type FollowUpRequest = Schemas['FollowUpRequest'];
 export type ReadingReport = Schemas['ReadingReport'];
+export type Passage = Schemas['Passage'];
+export type Note = Schemas['Note'];
+export type NoteMessage = Schemas['NoteMessage'];
+export type NoteQuestion = Schemas['NoteQuestion'];
+export type NoteUpdate = Schemas['NoteUpdate'];
+export type MessageUpdate = Schemas['MessageUpdate'];
+export type NotesStatus = Schemas['NotesStatus'];
 export type Progress = Schemas['Progress'];
 export type SubjectProgress = Schemas['SubjectProgress'];
 export type DayActivity = Schemas['DayActivity'];
