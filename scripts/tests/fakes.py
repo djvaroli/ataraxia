@@ -120,8 +120,10 @@ class FakeDocker:
     def _helper(self, rest: list[str], stdin: IO[bytes] | None, stdout: IO[bytes] | None) -> str:
         at = rest.index(IMAGE)
         options, inside = rest[:at], rest[at + 1 :]
-        for isolation in ("--rm", "--network none", "--user app", "--cap-drop ALL"):
-            assert isolation in " ".join(options), options
+        given = " ".join(options)
+        assert "--rm" in given and "--user app" in given, options
+        assert "--network none" in given and "--cap-drop ALL" in given, options
+        assert "--log-driver none" in given, "Docker would keep what passes through in a log"
         volumes = options[options.index("--volumes-from") + 1]
         if volumes == "api-container:ro":
             before = snapshot(self.data)

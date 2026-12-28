@@ -4,7 +4,8 @@ Before anything stops, the copy is checked here, and the app's own code opens an
 upgrades it in a throwaway container; --dry-run ends there. Then the API and the worker
 stop, the copy takes the database's place, and both start again. The earlier database is
 kept beside the copy as ataraxia-<UTC time>-before-restore.db, and this tool can put it
-back in the same way.
+back in the same way. After an interruption the app runs again with one of the two; the
+earlier one may then still be in its volume, in /data/backups.
 
 The app's containers must exist, running or not. On a new computer, start the app first.
 
@@ -107,10 +108,14 @@ class App:
     ) -> str:
         """Run a command in a throwaway container with the API's image, user, and volumes.
 
-        It works while the API is stopped, and has no network and no privileges.
+        It works while the API is stopped, and has no network and no privileges. Docker
+        keeps no log of it, for that would be another copy of the database.
         """
         name = f"ataraxia-restore-{secrets.token_hex(6)}"
-        isolation = "--network none --cap-drop ALL --security-opt no-new-privileges --user app"
+        isolation = (
+            "--network none --log-driver none --user app"
+            " --cap-drop ALL --security-opt no-new-privileges"
+        )
         volumes = self.api if writable else f"{self.api}:ro"
         try:
             return self.docker(

@@ -88,7 +88,9 @@ The dry run checks the copy, has the app's own code open and upgrade it in a thr
 container, and shows what the app holds now and what the copy would bring. The second
 command does the same, then stops the app, changes the database, starts the app again,
 and compares the row counts. The database from before is kept beside the copy as
-`ataraxia-<UTC time>-before-restore.db`; to undo the restore, put that one back.
+`ataraxia-<UTC time>-before-restore.db`; to undo the restore, put that one back. If you
+interrupt the command, the app starts again with one of the two databases, and the earlier
+one may still be in the volume, in `/data/backups`.
 
 On a new computer, start the app first, then restore into it.
 
@@ -113,7 +115,9 @@ The last command also makes the first copy. Copies go to
 `~/Library/Application Support/Ataraxia/backups`; for another folder, change the
 `copies=` line in the installed file before that command. A folder that is synced, for
 example `$HOME/Library/Mobile Documents/com~apple~CloudDocs/Ataraxia` in iCloud Drive,
-also covers losing the Mac. macOS may ask once whether the schedule may use it.
+also covers losing the Mac, and puts your notes, readable, in that account. macOS may ask
+once whether the schedule may use it. Check that the first copy arrived; if it did not,
+the log says why.
 
 To uninstall it, or before installing a changed version (the copies stay):
 

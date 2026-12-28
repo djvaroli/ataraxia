@@ -128,10 +128,11 @@ def check(copy: Path) -> Contents:
             tables = database.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
             ).fetchall()
-            rows = {
-                name: int(database.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0])
-                for (name,) in tables
-            }
+            rows = {}
+            for (name,) in tables:
+                quoted = name.replace('"', '""')
+                counted = database.execute(f'SELECT count(*) FROM "{quoted}"').fetchone()
+                rows[name] = int(counted[0])
             answers = 0
             if "note_questions" in rows:
                 counted = database.execute("SELECT count(answer) FROM note_questions").fetchone()

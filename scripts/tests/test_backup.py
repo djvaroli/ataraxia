@@ -126,6 +126,15 @@ def test_a_bad_copy_is_not_kept_and_removes_nothing(
     assert names(folder) == [old.name]
 
 
+def test_a_table_name_is_never_read_as_sql(docker: FakeDocker) -> None:
+    """A copy may come from a synced folder, where not only this tool writes."""
+    with closing(sqlite3.connect(docker.live)) as connection:
+        connection.execute('CREATE TABLE "a"" WHERE 0 --" (id INTEGER)')
+        connection.execute('INSERT INTO "a"" WHERE 0 --" VALUES (1)')
+        connection.commit()
+    assert backup.check(docker.live).rows['a" WHERE 0 --'] == 1
+
+
 def test_only_copies_past_their_time_are_removed(docker: FakeDocker, tmp_path: Path) -> None:
     folder = tmp_path / "copies"
     folder.mkdir()
