@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from ataraxia.application.views import Rating
 from ataraxia.domain.lessons import LessonLength
+from ataraxia.domain.notes import Passage
 from ataraxia.domain.preferences import Preferences
 from ataraxia.domain.subjects import SubjectId
 
@@ -25,6 +26,9 @@ ErrorCode = Literal[
     "too_many_waiting",
     "unavailable",
 ]
+
+
+UUID_PATTERN = r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
 
 
 class _Model(BaseModel):
@@ -156,3 +160,23 @@ class ReadingReport(_Model):
 
 class ClientEvent(_Model):
     type: ClientEventType
+
+
+# Notes
+
+
+class MessageUpdate(_Model):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10_000)]
+
+
+class FirstMessage(MessageUpdate):
+    """A message sent together with its new note, so it brings its own ID."""
+
+    id: Annotated[str, StringConstraints(pattern=UUID_PATTERN)]
+
+
+class NoteUpdate(_Model):
+    """A passage, a message, or both. Without a passage the note is about the lesson."""
+
+    passage: Passage | None = None
+    message: FirstMessage | None = None

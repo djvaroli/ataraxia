@@ -12,11 +12,13 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from ataraxia.domain.jobs import JobErrorCode, JobKind, JobStatus
 from ataraxia.domain.lessons import Direction, FurtherItem, GlossaryEntry, Illustration
+from ataraxia.domain.notes import Passage
 from ataraxia.domain.preferences import Preferences
 from ataraxia.domain.subjects import SubjectId
 
 Rating = Literal[-1, 0, 1]
 DailySlotStatus = Literal["not_scheduled", "waiting", "queued", "running", "ready", "failed"]
+NoteKind = Literal["highlight", "note"]
 
 
 class _Model(BaseModel):
@@ -101,6 +103,38 @@ class Job(_Model):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+
+
+# Notes
+
+
+class NoteMessage(_Model):
+    id: str
+    text: str
+    created_at: datetime
+    edited_at: datetime | None
+
+
+class Note(_Model):
+    id: str
+    lesson_id: str
+    passage: Passage | None = Field(description="Null for a note about the lesson as a whole.")
+    created_at: datetime
+    updated_at: datetime = Field(description="When a message was last added or changed.")
+    local_date: date
+    messages: list[NoteMessage] = Field(description="In the order written; empty if only marked.")
+
+
+class ListedNote(Note):
+    """A note with what a list needs to name its lesson."""
+
+    lesson_title: str
+    subject: SubjectId
+
+
+class NotePage(_Model):
+    items: list[ListedNote]
+    next_cursor: str | None
 
 
 # Today
@@ -251,3 +285,4 @@ class ExportDocument(_Model):
     calls: list[GenerationCall]
     events: list[ActivityEvent]
     reading_sessions: list[ReadingSession]
+    notes: list[Note]

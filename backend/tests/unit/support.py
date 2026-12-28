@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 from ataraxia.adapters.fake_generator import FakeLessonGenerator, NoIllustrations
 from ataraxia.adapters.sqlite.migrations import migrate
@@ -21,6 +22,7 @@ from ataraxia.bootstrap import (
     create_worker,
 )
 from ataraxia.config import Settings
+from ataraxia.domain.notes import Passage
 from ataraxia.domain.subjects import SubjectId
 
 START = datetime(2026, 11, 24, 15, 0, tzinfo=UTC)
@@ -112,3 +114,30 @@ def prepare_lesson(world: World, subject: SubjectId = "art") -> str:
     finished = world.api.requests.get(job.id)
     assert finished.lesson_id is not None, finished
     return finished.lesson_id
+
+
+def new_id() -> str:
+    return str(uuid4())
+
+
+def passage(quote: str) -> Passage:
+    """A passage in the middle of a paragraph; positions are the reader's business."""
+    return Passage(
+        quote=quote,
+        prefix="Before ",
+        suffix=" after.",
+        start=7,
+        paragraph=f"Before {quote} after.",
+        paragraph_index=2,
+    )
+
+
+def all_text(world: World) -> str:
+    """Every value stored in every table, to check that something is really gone."""
+    with world.api.database.connect() as connection:
+        tables = connection.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")
+        return "\n".join(
+            str(tuple(row))
+            for table in tables.fetchall()
+            for row in connection.execute(f"SELECT * FROM {table['name']}").fetchall()
+        )

@@ -6,11 +6,12 @@ HTTP to use-case calls; errors become `ErrorBody` responses in `api.errors`.
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Path, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from ataraxia.api.auth import authenticate
 from ataraxia.api.schemas import (
+    UUID_PATTERN,
     ClientConfig,
     ClientEvent,
     ErrorBody,
@@ -19,6 +20,8 @@ from ataraxia.api.schemas import (
     FollowUpRequest,
     LessonRequest,
     Me,
+    MessageUpdate,
+    NoteUpdate,
     PreferencesUpdate,
     RatingUpdate,
     ReadingReport,
@@ -35,10 +38,14 @@ from ataraxia.application.views import (
     Lesson,
     LessonPage,
     LessonState,
+    Note,
+    NoteKind,
+    NotePage,
     Progress,
     Today,
 )
 from ataraxia.bootstrap import ApiServices
+from ataraxia.domain.notes import NewMessage
 from ataraxia.domain.subjects import SUBJECTS, SubjectId
 
 bearer = HTTPBearer(auto_error=False)
@@ -49,6 +56,10 @@ ERRORS: dict[int | str, dict[str, object]] = {
     422: {"model": ErrorBody},
 }
 NOT_FOUND: dict[int | str, dict[str, object]] = {404: {"model": ErrorBody}}
+CONFLICT: dict[int | str, dict[str, object]] = {409: {"model": ErrorBody}}
+
+# Notes and messages get their IDs from the client, so that a retry adds nothing.
+ClientId = Annotated[str, Path(pattern=UUID_PATTERN)]
 
 
 def get_services(request: Request) -> ApiServices:
@@ -220,6 +231,62 @@ def get_job(job_id: str, services: Services) -> Job:
 )
 def retry_job(job_id: str, services: Services) -> Job:
     return services.requests.retry(job_id)
+
+
+@router.get("/lessons/{lesson_id}/notes", response_model=list[Note], responses=NOT_FOUND)
+def list_lesson_notes(lesson_id: str, services: Services) -> list[Note]:
+    """Oldest first; the reader places them by their passages."""
+    return services.notes.for_lesson(lesson_id)
+
+
+@router.put(
+    "/lessons/{lesson_id}/notes/{note_id}",
+    response_model=Note,
+    responses={**NOT_FOUND, **CONFLICT},
+)
+def put_note(lesson_id: str, note_id: ClientId, update: NoteUpdate, services: Services) -> Note:
+    """Store a note; sending it again changes nothing but its message's text. 409 when
+    the note or message ID is already used elsewhere."""
+    first = update.message
+    message = None if first is None else NewMessage(id=first.id, text=first.text)
+    return services.notes.put(lesson_id, note_id, update.passage, message)
+
+
+@router.put(
+    "/notes/{note_id}/messages/{message_id}",
+    response_model=Note,
+    responses={**NOT_FOUND, **CONFLICT},
+)
+def put_message(
+    note_id: ClientId, message_id: ClientId, update: MessageUpdate, services: Services
+) -> Note:
+    """Add a message, or change the text of one the note already has."""
+    return services.notes.put_message(note_id, NewMessage(id=message_id, text=update.text))
+
+
+@router.delete("/notes/{note_id}/messages/{message_id}", response_model=Note | None)
+def delete_message(note_id: ClientId, message_id: ClientId, services: Services) -> Note | None:
+    """What is left of the note; null when it is gone, as a note about the whole lesson
+    is without its last message. A message already deleted is not an error."""
+    return services.notes.delete_message(note_id, message_id)
+
+
+@router.delete("/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_note(note_id: ClientId, services: Services) -> None:
+    """Delete a note and its text for good; one already deleted is not an error."""
+    services.notes.delete(note_id)
+
+
+@router.get("/notes", response_model=NotePage)
+def list_notes(
+    services: Services,
+    kind: NoteKind | None = None,
+    subject: SubjectId | None = None,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> NotePage:
+    return services.notes.page(kind=kind, subject=subject, query=q, cursor=cursor, limit=limit)
 
 
 @router.get("/progress", response_model=Progress)

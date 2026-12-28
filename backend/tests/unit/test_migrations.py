@@ -7,6 +7,7 @@ import pytest
 
 from ataraxia.adapters.sqlite.database import Database
 from ataraxia.adapters.sqlite.migrations import (
+    MIGRATIONS,
     SCHEMA_VERSION,
     MigrationError,
     UnsupportedSchemaError,
@@ -39,6 +40,25 @@ def test_migrate_creates_schema_and_is_idempotent(tmp_path: Path) -> None:
     with database.connect() as connection:
         mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
     assert mode == "wal"
+
+
+def test_upgrading_keeps_existing_rows(tmp_path: Path) -> None:
+    database = Database(tmp_path / "app.db")
+    migrate(database, MIGRATIONS[:3])  # The last version without notes.
+    with database.connect() as connection:
+        connection.execute("INSERT INTO worker_status (id, heartbeat_at) VALUES (1, 'x')")
+        connection.execute(
+            """
+            INSERT INTO activity_events (occurred_at, local_date, type)
+            VALUES ('2026-12-27T08:00:00.000000+00:00', '2026-12-27', 'app.opened')
+            """
+        )
+    assert migrate(database) == 3
+    with database.connect() as connection:
+        assert connection.execute("SELECT type FROM activity_events").fetchall()[0][0] == (
+            "app.opened"
+        )
+        assert connection.execute("SELECT count(*) FROM worker_status").fetchone()[0] == 1
 
 
 def test_newer_schema_is_refused(tmp_path: Path) -> None:

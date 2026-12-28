@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from ataraxia.domain.activity import EventType, NewEvent
 from ataraxia.domain.jobs import JobKind
 from ataraxia.domain.lessons import Direction, Illustration, LessonContent
 from ataraxia.domain.subjects import SubjectId
@@ -96,3 +97,25 @@ class SubjectTotals:
     liked: int
     disliked: int
     last_finished_on: date | None
+
+
+@dataclass(frozen=True)
+class NoteChange:
+    """Which note changes, on which lesson, and when."""
+
+    note_id: str
+    lesson_id: str
+    subject: SubjectId
+    now: datetime
+    local_date: date
+
+    def event(self, type: EventType, **data: str) -> NewEvent:
+        """The record of the change, which names the note but never quotes it."""
+        return NewEvent(
+            type=type,
+            occurred_at=self.now,
+            local_date=self.local_date,
+            lesson_id=self.lesson_id,
+            subject=self.subject,
+            data={"note_id": self.note_id, **data},
+        )

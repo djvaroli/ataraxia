@@ -226,6 +226,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lessons/{lesson_id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Lesson Notes
+         * @description Oldest first; the reader places them by their passages.
+         */
+        get: operations["list_lesson_notes_api_v1_lessons__lesson_id__notes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lessons/{lesson_id}/notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Note
+         * @description Store a note; sending it again changes nothing but its message's text. 409 when
+         *     the note or message ID is already used elsewhere.
+         */
+        put: operations["put_note_api_v1_lessons__lesson_id__notes__note_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lessons/{lesson_id}/opened": {
         parameters: {
             query?: never;
@@ -313,6 +354,68 @@ export interface paths {
         head?: never;
         /** Update Me */
         patch: operations["update_me_api_v1_me_patch"];
+        trace?: never;
+    };
+    "/api/v1/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Notes */
+        get: operations["list_notes_api_v1_notes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Note
+         * @description Delete a note and its text for good; one already deleted is not an error.
+         */
+        delete: operations["delete_note_api_v1_notes__note_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notes/{note_id}/messages/{message_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Message
+         * @description Add a message, or change the text of one the note already has.
+         */
+        put: operations["put_message_api_v1_notes__note_id__messages__message_id__put"];
+        post?: never;
+        /**
+         * Delete Message
+         * @description What is left of the note; null when it is gone, as a note about the whole lesson
+         *     is without its last message. A message already deleted is not an error.
+         */
+        delete: operations["delete_message_api_v1_notes__note_id__messages__message_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/progress": {
@@ -516,6 +619,8 @@ export interface components {
             jobs: components["schemas"]["ExportedJob"][];
             /** Lessons */
             lessons: components["schemas"]["ExportedLesson"][];
+            /** Notes */
+            notes: components["schemas"]["Note"][];
             preferences: components["schemas"]["Preferences"];
             /**
              * Preferences Updated At
@@ -701,6 +806,16 @@ export interface components {
             auth_domain: string;
             /** Project Id */
             project_id: string;
+        };
+        /**
+         * FirstMessage
+         * @description A message sent together with its new note, so it brings its own ID.
+         */
+        FirstMessage: {
+            /** Id */
+            id: string;
+            /** Text */
+            text: string;
         };
         /** FlagUpdate */
         FlagUpdate: {
@@ -996,6 +1111,46 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * ListedNote
+         * @description A note with what a list needs to name its lesson.
+         */
+        ListedNote: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Lesson Id */
+            lesson_id: string;
+            /** Lesson Title */
+            lesson_title: string;
+            /**
+             * Local Date
+             * Format: date
+             */
+            local_date: string;
+            /**
+             * Messages
+             * @description In the order written; empty if only marked.
+             */
+            messages: components["schemas"]["NoteMessage"][];
+            /** @description Null for a note about the lesson as a whole. */
+            passage: components["schemas"]["Passage"] | null;
+            /**
+             * Subject
+             * @enum {string}
+             */
+            subject: "art" | "history" | "film" | "words" | "geography" | "science" | "math" | "computing" | "philosophy" | "literature" | "music";
+            /**
+             * Updated At
+             * Format: date-time
+             * @description When a message was last added or changed.
+             */
+            updated_at: string;
+        };
         /** Me */
         Me: {
             /**
@@ -1008,6 +1163,92 @@ export interface components {
             /** Lessons Per Day */
             lessons_per_day: number;
             preferences: components["schemas"]["Preferences"];
+        };
+        /** MessageUpdate */
+        MessageUpdate: {
+            /** Text */
+            text: string;
+        };
+        /** Note */
+        Note: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Lesson Id */
+            lesson_id: string;
+            /**
+             * Local Date
+             * Format: date
+             */
+            local_date: string;
+            /**
+             * Messages
+             * @description In the order written; empty if only marked.
+             */
+            messages: components["schemas"]["NoteMessage"][];
+            /** @description Null for a note about the lesson as a whole. */
+            passage: components["schemas"]["Passage"] | null;
+            /**
+             * Updated At
+             * Format: date-time
+             * @description When a message was last added or changed.
+             */
+            updated_at: string;
+        };
+        /** NoteMessage */
+        NoteMessage: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Edited At */
+            edited_at: string | null;
+            /** Id */
+            id: string;
+            /** Text */
+            text: string;
+        };
+        /** NotePage */
+        NotePage: {
+            /** Items */
+            items: components["schemas"]["ListedNote"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /**
+         * NoteUpdate
+         * @description A passage, a message, or both. Without a passage the note is about the lesson.
+         */
+        NoteUpdate: {
+            message?: components["schemas"]["FirstMessage"] | null;
+            passage?: components["schemas"]["Passage"] | null;
+        };
+        /**
+         * Passage
+         * @description Where a note belongs in a lesson, by the words it was made on.
+         *
+         *     The reader defines the text that `start` and `paragraph_index` count in and is the
+         *     only one that interprets them; the quote, its surroundings, and the paragraph let
+         *     it find the passage again after the lesson changes. See `docs/notes.md`.
+         */
+        Passage: {
+            /** Paragraph */
+            paragraph: string;
+            /** Paragraph Index */
+            paragraph_index: number;
+            /** Prefix */
+            prefix: string;
+            /** Quote */
+            quote: string;
+            /** Start */
+            start: number;
+            /** Suffix */
+            suffix: string;
         };
         /** Preferences */
         Preferences: {
@@ -1973,6 +2214,136 @@ export interface operations {
             };
         };
     };
+    list_lesson_notes_api_v1_lessons__lesson_id__notes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lesson_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_note_api_v1_lessons__lesson_id__notes__note_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lesson_id: string;
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     record_opened_api_v1_lessons__lesson_id__opened_post: {
         parameters: {
             query?: never;
@@ -2293,6 +2664,228 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_notes_api_v1_notes_get: {
+        parameters: {
+            query?: {
+                kind?: ("highlight" | "note") | null;
+                subject?: ("art" | "history" | "film" | "words" | "geography" | "science" | "math" | "computing" | "philosophy" | "literature" | "music") | null;
+                q?: string | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotePage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_note_api_v1_notes__note_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_message_api_v1_notes__note_id__messages__message_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_message_api_v1_notes__note_id__messages__message_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"] | null;
                 };
             };
             /** @description Unauthorized */

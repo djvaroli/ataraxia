@@ -6,7 +6,7 @@ LimitCode = Literal["daily_limit", "too_many_waiting"]
 
 
 class NotFoundError(Exception):
-    """The lesson or job does not exist."""
+    """The lesson, job, or note does not exist."""
 
 
 class ConflictError(Exception):

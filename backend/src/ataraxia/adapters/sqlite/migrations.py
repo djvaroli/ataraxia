@@ -164,6 +164,45 @@ MIGRATIONS: Sequence[Sequence[str]] = (
     ),
     # 3: whether the worker's Claude login works (NULL until checked).
     ("ALTER TABLE worker_status ADD COLUMN claude_logged_in INTEGER",),
+    # 4: notes on lessons. A note without a passage is about the lesson as a whole.
+    # `position` orders messages, because several can share one timestamp.
+    (
+        """
+        CREATE TABLE notes (
+            id TEXT PRIMARY KEY,
+            lesson_id TEXT NOT NULL REFERENCES lessons (id),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            local_date TEXT NOT NULL,
+            quote TEXT,
+            prefix TEXT,
+            suffix TEXT,
+            start INTEGER CHECK (start >= 0),
+            paragraph TEXT,
+            paragraph_index INTEGER CHECK (paragraph_index >= 0),
+            CHECK (
+                (quote IS NULL) = (prefix IS NULL)
+                AND (quote IS NULL) = (suffix IS NULL)
+                AND (quote IS NULL) = (start IS NULL)
+                AND (quote IS NULL) = (paragraph IS NULL)
+                AND (quote IS NULL) = (paragraph_index IS NULL)
+            )
+        ) STRICT
+        """,
+        "CREATE INDEX notes_by_lesson ON notes (lesson_id)",
+        "CREATE INDEX notes_latest ON notes (updated_at, id)",
+        """
+        CREATE TABLE note_messages (
+            id TEXT PRIMARY KEY,
+            note_id TEXT NOT NULL REFERENCES notes (id) ON DELETE CASCADE,
+            position INTEGER NOT NULL CHECK (position >= 1),
+            text TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            edited_at TEXT,
+            UNIQUE (note_id, position)
+        ) STRICT
+        """,
+    ),
 )
 
 SCHEMA_VERSION = len(MIGRATIONS)

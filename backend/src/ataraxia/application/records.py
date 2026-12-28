@@ -6,6 +6,7 @@ from collections.abc import Callable
 from ataraxia.adapters.sqlite.activity import ActivityRepository
 from ataraxia.adapters.sqlite.jobs import JobRepository
 from ataraxia.adapters.sqlite.lessons import LessonRepository
+from ataraxia.adapters.sqlite.notes import NoteRepository
 from ataraxia.application.settings import PreferencesService
 from ataraxia.application.views import ActivityPage, ExportDocument
 from ataraxia.domain.activity import EventType
@@ -40,12 +41,14 @@ class ExportService:
         self,
         lessons: LessonRepository,
         jobs: JobRepository,
+        notes: NoteRepository,
         activity: ActivityRepository,
         preferences: PreferencesService,
         schema_version: Callable[[], int],
     ) -> None:
         self._lessons = lessons
         self._jobs = jobs
+        self._notes = notes
         self._activity = activity
         self._preferences = preferences
         self._schema_version = schema_version
@@ -63,4 +66,5 @@ class ExportService:
             calls=self._jobs.all_calls(),
             events=self._activity.all_events(),
             reading_sessions=self._lessons.reading_sessions(),
+            notes=self._notes.all_notes(),
         )

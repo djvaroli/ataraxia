@@ -1,12 +1,13 @@
 """HTTP flow and error mapping with the fake generator, a fixed clock, and local mode."""
 
+import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from support import FixedClock, ScriptedGenerator, local_settings
+from support import FixedClock, ScriptedGenerator, local_settings, new_id, passage
 
 from ataraxia.adapters.fake_generator import NoIllustrations
 from ataraxia.api.main import create_app
@@ -190,3 +191,92 @@ def test_unexpected_errors_return_error_body_without_details(
     assert response.json()["error"]["code"] == "unavailable"
     assert "stored lesson text" not in caplog.text
     assert "ValueError" in caplog.text
+
+
+def prepared_lesson(stack: Stack) -> str:
+    job = stack.client.post("/api/v1/lessons/requests", json={"kind": "surprise"}).json()
+    assert stack.worker.step()
+    lesson_id = stack.client.get(f"/api/v1/jobs/{job['id']}").json()["lesson_id"]
+    assert isinstance(lesson_id, str)
+    return lesson_id
+
+
+def test_notes_over_http(stack: Stack) -> None:
+    client, lesson_id = stack.client, prepared_lesson(stack)
+    marked = passage("the marked words").model_dump()
+    note_id, message_id = new_id(), new_id()
+    note_url = f"/api/v1/lessons/{lesson_id}/notes/{note_id}"
+    message_url = f"/api/v1/notes/{note_id}/messages/{message_id}"
+
+    note = client.put(note_url, json={"passage": marked}).json()
+    assert (note["passage"], note["messages"]) == (marked, [])
+    assert client.put(message_url, json={"text": "  Why this?  "}).status_code == 200
+    edited = client.put(message_url, json={"text": "Why?"}).json()
+    assert [message["text"] for message in edited["messages"]] == ["Why?"]
+
+    listed = client.get(f"/api/v1/lessons/{lesson_id}/notes").json()
+    assert listed == [edited]
+    page = client.get("/api/v1/notes", params={"kind": "note", "q": "marked"}).json()
+    assert [item["id"] for item in page["items"]] == [note_id]
+    assert page["items"][0]["lesson_title"] and page["next_cursor"] is None
+
+    assert client.delete(message_url).json()["messages"] == []
+    assert client.delete(f"/api/v1/notes/{note_id}").status_code == 204
+    assert client.delete(f"/api/v1/notes/{note_id}").status_code == 204
+    assert client.get(f"/api/v1/lessons/{lesson_id}/notes").json() == []
+    about = {"message": {"id": new_id(), "text": "Overall"}}
+    other = new_id()
+    assert client.put(f"/api/v1/lessons/{lesson_id}/notes/{other}", json=about).status_code == 200
+    gone = client.delete(f"/api/v1/notes/{other}/messages/{about['message']['id']}")
+    assert (gone.status_code, gone.json()) == (200, None)
+
+
+def test_note_errors(stack: Stack) -> None:
+    client, lesson_id = stack.client, prepared_lesson(stack)
+    marked = passage("words").model_dump()
+    notes = f"/api/v1/lessons/{lesson_id}/notes"
+    missing = "/api/v1/lessons/missing/notes"
+    assert client.get(missing).status_code == 404
+    assert client.put(f"{missing}/{new_id()}", json={"passage": marked}).status_code == 404
+    text = {"text": "Lost"}
+    assert client.put(f"/api/v1/notes/{new_id()}/messages/{new_id()}", json=text).status_code == 404
+    taken = new_id()
+    assert client.put(f"{notes}/{taken}", json={"passage": marked}).status_code == 200
+    elsewhere = passage("other words").model_dump()
+    assert client.put(f"{notes}/{taken}", json={"passage": elsewhere}).status_code == 409
+    assert client.put(f"{notes}/{new_id()}", json={}).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"quote": " \n "},
+        {"quote": "x" * 4001},
+        {"quote": "half a character \ud83d"},
+        {"prefix": "x" * 41},
+        {"start": -1},
+        {"start": 2**63},
+        {"paragraph": ""},
+        {"colour": "yellow"},
+    ],
+)
+def test_bad_passages_are_refused(stack: Stack, change: dict[str, object]) -> None:
+    url = f"/api/v1/lessons/{prepared_lesson(stack)}/notes/{new_id()}"
+    marked = {**passage("words").model_dump(), **change}
+    # `json.dumps` escapes the half character, as a browser's JSON.stringify does.
+    sent = stack.client.put(
+        url,
+        content=json.dumps({"passage": marked}),
+        headers={"Content-Type": "application/json"},
+    )
+    assert sent.status_code == 422, sent.text
+
+
+def test_bad_messages_and_ids_are_refused(stack: Stack) -> None:
+    client, lesson_id = stack.client, prepared_lesson(stack)
+    note = f"/api/v1/notes/{new_id()}/messages"
+    for text in ("   ", "x" * 10_001):
+        assert client.put(f"{note}/{new_id()}", json={"text": text}).status_code == 422
+    assert client.put(f"{note}/not-an-id", json={"text": "Fine"}).status_code == 422
+    body = {"passage": passage("words").model_dump()}
+    assert client.put(f"/api/v1/lessons/{lesson_id}/notes/1", json=body).status_code == 422
